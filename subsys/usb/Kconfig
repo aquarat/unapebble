@@ -24,6 +24,15 @@ config USB_DEVICE_PID
       The product ID of the device. The default is the test product ID of
       pid.codes.
 
+config USB_DEVICE_BCD
+    hex "Device release number"
+    default 0x0100
+    help
+      bcdDevice of the device descriptor. A product whose functions
+      differ from one build to another gives each set its own number,
+      as hosts may keep what they learnt of a device by its IDs and
+      release.
+
 config USB_DEVICE_MANUFACTURER
     string "Manufacturer"
     default "PebbleOS"

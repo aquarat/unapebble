@@ -55,6 +55,11 @@ config USB_CDC_ACM_TX_BUF_SIZE
 config USB_DEVICE_PID
     default 0x0002 if DEV_USB || USB_DRIVE
 
+# The functions differ: the serial ports alone, the drive alone, both
+config USB_DEVICE_BCD
+    default 0x0103 if DEV_USB && USB_DRIVE
+    default 0x0102 if USB_DRIVE
+
 config USB_DEVICE_MANUFACTURER
     default "unapebble" if DEV_USB || USB_DRIVE
 
