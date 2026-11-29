@@ -78,6 +78,14 @@ static void clear_reset_loop_detection_bits(void) {
   boot_bit_clear(BOOT_BIT_RESET_LOOP_DETECT_ONE);
   boot_bit_clear(BOOT_BIT_RESET_LOOP_DETECT_TWO);
   boot_bit_clear(BOOT_BIT_RESET_LOOP_DETECT_THREE);
+#ifdef CONFIG_SOC_STM32U5
+  // Pebble's bootloader cleared this one after the failure's reset; the UNA Watch's does not know
+  // the bit, and every orderly restart after one failure would take a core dump
+  if (boot_bit_test(BOOT_BIT_SOFTWARE_FAILURE_OCCURRED)) {
+    PBL_LOG_INFO("Cleared the software failure of the run before");
+    boot_bit_clear(BOOT_BIT_SOFTWARE_FAILURE_OCCURRED);
+  }
+#endif
 }
 
 #ifndef CONFIG_MFG
