@@ -75,6 +75,7 @@
 #define ACI_OP_GATT_DENY_READ          0xfd2dU
 #define ACI_OP_GATT_SET_ACCESS_PERM    0xfd2eU
 #define ACI_OP_L2CAP_CONN_PARAM_UPDATE 0xfd81U
+#define ACI_OP_L2CAP_CONN_UPDATE_RESP  0xfd82U
 
 // --- Events ------------------------------------------------------------------------------------
 
@@ -107,6 +108,7 @@
 #define ACI_VS_GAP_NUMCMP_VALUE   0x0409U
 #define ACI_VS_L2CAP_UPDATE_RESP  0x0800U
 #define ACI_VS_L2CAP_PROC_TIMEOUT 0x0801U
+#define ACI_VS_L2CAP_UPDATE_REQ   0x0802U
 #define ACI_VS_GATT_ATTR_MODIFIED 0x0c01U
 #define ACI_VS_GATT_PROC_TIMEOUT  0x0c02U
 #define ACI_VS_ATT_MTU_RESP       0x0c03U

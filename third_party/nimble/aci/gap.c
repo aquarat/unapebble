@@ -872,6 +872,44 @@ static void prv_rx_l2cap_update(uint16_t handle, int status) {
   (void)aci_gap_event(&event, handle);
 }
 
+// A peripheral asks the watch, its central, for other parameters: its callback decides, and the
+// chip waits for the answer.
+static void prv_rx_l2cap_update_req(const uint8_t *p, size_t n) {
+  struct ble_gap_event event = {.type = BLE_GAP_EVENT_L2CAP_UPDATE_REQ};
+  const uint16_t handle = aci_get_le16(p);
+  const struct ble_gap_upd_params peer = {
+    .itvl_min = aci_get_le16(&p[5]),
+    .itvl_max = aci_get_le16(&p[7]),
+    .latency = aci_get_le16(&p[9]),
+    .supervision_timeout = aci_get_le16(&p[11]),
+  };
+  struct ble_gap_upd_params self = peer;
+  uint8_t par[16];
+  uint8_t *q;
+  int rc;
+
+  event.conn_update_req.conn_handle = handle;
+  event.conn_update_req.peer_params = &peer;
+  event.conn_update_req.self_params = &self;
+  rc = aci_gap_event(&event, handle);
+  PBL_LOG_DBG("Parameters asked by %04x: interval %u-%u, latency %u: %s", handle, peer.itvl_min,
+              peer.itvl_max, peer.latency, rc == 0 ? "accepted" : "refused");
+
+  q = aci_put_le16(par, handle);
+  q = aci_put_le16(q, self.itvl_min);
+  q = aci_put_le16(q, self.itvl_max);
+  q = aci_put_le16(q, self.latency);
+  q = aci_put_le16(q, self.supervision_timeout);
+  q = aci_put_le16(q, self.min_ce_len);
+  q = aci_put_le16(q, self.max_ce_len);
+  *q++ = p[2];
+  *q = rc == 0 ? 0x01U : 0x00U;
+  rc = aci_cmd(ACI_OP_L2CAP_CONN_UPDATE_RESP, par, sizeof(par), nullptr, nullptr);
+  if (rc != 0) {
+    PBL_LOG_WRN("Answer to %04x's parameters refused (%d)", handle, rc);
+  }
+}
+
 bool aci_gap_rx_vs(uint16_t code, const uint8_t *p, size_t n) {
   switch (code) {
     case ACI_VS_GAP_PAIRING_CMPLT:
@@ -901,6 +939,11 @@ bool aci_gap_rx_vs(uint16_t code, const uint8_t *p, size_t n) {
       // Accepted: the update itself follows. Refused: over.
       if (n >= 4U && aci_get_le16(&p[2]) != 0U) {
         prv_rx_l2cap_update(aci_get_le16(p), BLE_HS_EREJECT);
+      }
+      return true;
+    case ACI_VS_L2CAP_UPDATE_REQ:
+      if (n >= 13U) {
+        prv_rx_l2cap_update_req(p, n);
       }
       return true;
     case ACI_VS_L2CAP_PROC_TIMEOUT:
