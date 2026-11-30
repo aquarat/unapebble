@@ -32,6 +32,9 @@
 #ifdef CONFIG_SERVICE_LOCATION
 #include <pbl/services/location.h>
 #endif
+#ifdef CONFIG_SERVICE_MAPS
+#include <pbl/services/maps_service.h>
+#endif
 #include <pbl/services/persist.h>
 #include <pbl/services/touch/touch.h>
 #include <pbl/services/voice/voice.h>
@@ -635,6 +638,10 @@ void process_manager_process_cleanup(PebbleTask task) {
 
 #ifdef CONFIG_SERVICE_HR_STRAP
   hr_strap_process_cleanup(task);
+#endif
+
+#ifdef CONFIG_SERVICE_MAPS
+  maps_store_process_cleanup(task);
 #endif
 
 #ifdef CONFIG_SERVICE_TOUCH

@@ -445,15 +445,18 @@
 };
 
 // The USB OTG HS on its internal high-speed PHY, on the 16 MHz crystal; VBUS is not wired to it.
-// The developer access (CONFIG_DEV_USB) and the workouts' drive (CONFIG_USB_DRIVE) drive it,
-// powered up while one of them has it connected. The core has 952 words of FIFO (GHWCFG3, read
-// on the watch), not the 1024 of the reference manual. A 512-byte packet on endpoints 1 to 5: the
-// two serial ports' bulk and notification endpoints, then the drive's, or the drive's alone on 1;
-// 8 bytes on the three left, unused. 952 words in all.
+// The developer access (CONFIG_DEV_USB), the workouts' drive (CONFIG_USB_DRIVE) and the maps
+// transfer (CONFIG_SERVICE_MAPS_USB) drive it, powered up while one of them has it connected. The
+// core has 952 words of FIFO (GHWCFG3, read on the watch), not the 1024 of the reference manual.
+// IN endpoints: with the serial ports, 1 and 3 are their notifications (16 bytes), 2 and 4 their
+// bulk data, 5 the drive's, 6 the maps'; without them, 1 the drive's and 2 the maps'. A 512-byte
+// packet on 1, 2, 4, 5 and 6, 64 bytes on 3, 8 bytes on 7 and 8, unused. The receive FIFO holds
+// one 512-byte packet and the setup and status entries, 13 words short of two packets. 952 words.
 &usbotg_hs {
 	pinctrl-0 = <&usbotg_hs_default>;
 	pinctrl-names = "default";
-	g-tx-fifo-size = <128 128 128 128 128 2 2 2>;
+	g-rx-fifo-size = <276>;
+	g-tx-fifo-size = <128 128 16 128 128 128 2 2>;
 	status = "okay";
 };
 

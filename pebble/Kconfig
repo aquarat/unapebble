@@ -55,16 +55,28 @@ config USB_CDC_ACM_TX_BUF_SIZE
 config USB_DEVICE_PID
     default 0x0002 if DEV_USB || USB_DRIVE
 
-# The functions differ: the serial ports alone, the drive alone, both
+config USB_DEVICE_PID
+    default 0x0002 if SERVICE_MAPS_USB
+
+# The functions differ: the serial ports alone, the drive alone, both; then
+# with the maps interface after them (and WebUSB and MS OS 2.0 descriptors)
 config USB_DEVICE_BCD
+    default 0x0107 if DEV_USB && USB_DRIVE && SERVICE_MAPS_USB
+    default 0x0106 if DEV_USB && SERVICE_MAPS_USB
+    default 0x0105 if USB_DRIVE && SERVICE_MAPS_USB
+    default 0x0104 if SERVICE_MAPS_USB
     default 0x0103 if DEV_USB && USB_DRIVE
     default 0x0102 if USB_DRIVE
 
 config USB_DEVICE_MANUFACTURER
-    default "unapebble" if DEV_USB || USB_DRIVE
+    default "unapebble" if DEV_USB || USB_DRIVE || SERVICE_MAPS_USB
 
 config USB_DEVICE_PRODUCT
-    default "UNA Watch PebbleOS" if DEV_USB || USB_DRIVE
+    default "UNA Watch PebbleOS" if DEV_USB || USB_DRIVE || SERVICE_MAPS_USB
+
+# Where browsers are sent when the watch is plugged in: the map loader
+config USB_DEVICE_WEBUSB_LANDING_PAGE
+    default "https://unapebble.aquarat.co.uk" if SERVICE_MAPS_USB
 
 config USB_MSC_NAME
     default "UNA Watch workouts" if USB_DRIVE
@@ -142,6 +154,14 @@ config PP_TRANSPORT_GATT
 config SHELL
     default y
     depends on CONSOLE
+
+# Maps over the console ("maps rx BASE64"): lines of 1 KiB, 762 bytes of frames,
+# and room for a host that sends a line in bursts of up to 255 characters.
+config SHELL_CMD_BUFF_SIZE
+    default 1024 if SERVICE_MAPS_SHELL
+
+config SHELL_RX_BUFF_SIZE
+    default 255 if SERVICE_MAPS_SHELL
 
 config USERSPACE
     default y

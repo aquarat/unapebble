@@ -31,6 +31,7 @@
 #include <pbl/services/firmware_update.h>
 #include <pbl/services/language_pack.h>
 #include <pbl/services/light.h>
+#include <pbl/services/maps_service.h>
 #include <pbl/services/music_internal.h>
 #include <pbl/services/put_bytes/put_bytes.h>
 #include <pbl/services/usb_drive.h>
@@ -617,6 +618,10 @@ static PBL_NOINLINE void prv_launcher_main_loop_init(void) {
 
 #ifdef CONFIG_USB_DRIVE
   usb_drive_init();
+#endif
+
+#ifdef CONFIG_SERVICE_MAPS
+  maps_service_init();
 #endif
 
 #ifdef CONFIG_SERVICE_STATIONARY_MODE

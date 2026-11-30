@@ -6,7 +6,8 @@
 #include <stdbool.h>
 
 /**
- * @brief The USB device, up while any of its users wants it: the developer access, the drive.
+ * @brief The USB device, up while any of its users wants it: the developer access, the drive, the
+ * maps transfer.
  *
  * The controller, its PHY and their clocks are powered only while the device is connected, and
  * while they are the CPU stays out of Stop 2. Each user says whether it wants the device; the
@@ -17,6 +18,8 @@
 enum usb_power_user {
   USB_POWER_DEV_ACCESS = 1U << 0,
   USB_POWER_DRIVE = 1U << 1,
+  /** The maps transfer, while the Maps app's Load maps screen is open. */
+  USB_POWER_MAPS = 1U << 2,
 };
 
 /** @brief Whether @p user wants the device up. Any thread. */

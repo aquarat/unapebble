@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+
+config SERVICE_MAPS
+    bool "Maps and routes"
+    default y if APP_SPORT
+    select KERNEL_SYS_WORKQ
+    help
+      The map and the planned route the Sport apps draw, stored in the
+      filesystem, and their transfer from a browser, over Bluetooth, USB
+      or the console, while the Maps app's Load maps screen is open
+      (docs/boards/unawatch/maps-format.md, pbl/services/maps.h).
+
+if SERVICE_MAPS
+
+config SERVICE_MAPS_MAX_KIB
+    int "Largest map (KiB)"
+    default 4096
+    range 64 12288
+    help
+      A larger map is refused. A new map needs room for itself next to
+      the current one, and the Sport apps' reserve.
+
+config SERVICE_MAPS_THREAD_PRIO
+    int "Worker thread priority"
+    default 2
+
+config SERVICE_MAPS_BLE_QUEUE
+    int "Bluetooth queue (bytes)"
+    default 9216
+    depends on BT_SERVICE_MAPS
+    help
+      Writes from Bluetooth wait here for the worker: a window of 8 KiB
+      and the frames' headers.
+
+config SERVICE_MAPS_USB
+    bool "Transfers over USB"
+    default y if BOARD_UNAWATCH && !BOARD_UNAWATCH_LAB
+    depends on BOARD_UNAWATCH
+    select USB_DEVICE
+    select USB_DEVICE_WEBUSB
+    select USB_DEVICE_MS_OS_20
+    select SERVICE_USB_POWER
+    help
+      A vendor-class interface "UNA Watch maps" on the watch's USB
+      device, found by browsers through WebUSB and bound to WinUSB on
+      Windows, up while the Load maps screen is open and the watch is
+      plugged in. It changes the USB device: turn it off if a host
+      refuses the device (macOS did with the workouts' drive, decision
+      261128-142600-01).
+
+config SERVICE_MAPS_SHELL
+    bool "Shell commands"
+    default y
+    depends on SHELL
+    help
+      The maps shell command, and transfers over the console with
+      "maps rx": how the emulator gets a map.
+
+module = SERVICE_MAPS
+module-str = Maps
+source "subsys/logging/Kconfig.template.log_level"
+
+endif
