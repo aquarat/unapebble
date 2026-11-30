@@ -13,6 +13,27 @@ pbl_clar_test(test_sport_hr
     pebble/apps/system/sport/hr.c
 )
 
+pbl_clar_test(test_sport_config
+  SOURCES
+    pebble/apps/system/sport/config.c
+    pebble/apps/system/sport/fields.c
+    pebble/apps/system/sport/journal.c
+    pebble/apps/system/sport/engine.c
+)
+
+pbl_clar_test(test_sport_config_store
+  MODULES pfs
+  SOURCES
+    pebble/apps/system/sport/config.c
+    pebble/apps/system/sport/config_store.c
+    pebble/apps/system/sport/fields.c
+    pebble/apps/system/sport/journal.c
+    pebble/apps/system/sport/engine.c
+  PLATFORMS emery
+  DEFINES DUMA_DISABLED
+  OVERRIDES dummy_board
+)
+
 pbl_clar_test(test_sport_fit
   SOURCES
     pebble/apps/system/sport/fit.c

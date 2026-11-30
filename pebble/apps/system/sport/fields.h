@@ -14,8 +14,9 @@
 #define SPORT_UNIT_KM_MM 1000000U
 #define SPORT_UNIT_MI_MM 1609344U
 
-#define SPORT_SCREEN_MAX_FIELDS 3
+#define SPORT_SCREEN_MAX_FIELDS 4
 
+//! Stored in the sports' settings files: never renumber, add at the end.
 typedef enum SportMetric {
   SportMetric_Timer,
   SportMetric_Elapsed,
@@ -44,6 +45,18 @@ typedef enum SportMetric {
   SportMetricCount,
 } SportMetric;
 
+//! Groups the metrics are picked from.
+typedef enum SportMetricGroup {
+  SportMetricGroup_Timer,
+  SportMetricGroup_Distance,
+  SportMetricGroup_PaceSpeed,
+  SportMetricGroup_HeartRate,
+  SportMetricGroup_Elevation,
+  SportMetricGroup_Other,
+  SportMetricGroupCount,
+} SportMetricGroup;
+
+//! A data screen: 1 to SPORT_SCREEN_MAX_FIELDS fields.
 typedef struct SportScreen {
   uint8_t num_fields;
   SportMetric fields[SPORT_SCREEN_MAX_FIELDS];
@@ -71,11 +84,27 @@ typedef struct SportFieldContext {
 //! Upper-case label, e.g. "PACE".
 const char *sport_metric_label(SportMetric metric);
 
+//! Name for menus, e.g. "Lap pace".
+const char *sport_metric_name(SportMetric metric);
+
+SportMetricGroup sport_metric_group(SportMetric metric);
+
+//! Name of a group for menus, e.g. "Pace and speed".
+const char *sport_metric_group_name(SportMetricGroup group);
+
+//! The metrics of a group, in menu order. Returns how many there are; at most @p max are given.
+size_t sport_metric_group_members(SportMetricGroup group, SportMetric *out, size_t max);
+
 //! Unit for the distance unit in use, e.g. "/km", or "".
 const char *sport_metric_unit(SportMetric metric, uint32_t unit_mm);
 
 //! Format the value, "--" when there is none.
 void sport_metric_format(SportMetric metric, const SportFieldContext *ctx, char *buf, size_t len);
+
+//! Bars of a GPS quality indicator out of SPORT_GNSS_MAX_BARS: 0 without a fix, more for a lower
+//! HDOP (times 10, 0 when unknown) and more satellites.
+#define SPORT_GNSS_MAX_BARS 4
+uint8_t sport_gnss_bars(bool fix, uint8_t sats, uint16_t hdop_x10);
 
 //! Format seconds as H:MM:SS, or M:SS under an hour.
 void sport_format_duration(uint32_t s, char *buf, size_t len);

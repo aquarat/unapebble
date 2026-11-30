@@ -12,40 +12,84 @@
 
 typedef struct MetricInfo {
   const char *label;
+  const char *name;
   //! Unit with kilometres, then with miles.
   const char *unit_km;
   const char *unit_mi;
+  SportMetricGroup group;
 } MetricInfo;
 
+#define G(x) SportMetricGroup_##x
+
+// Menus list a group's metrics in this order.
 static const MetricInfo s_metrics[SportMetricCount] = {
-  [SportMetric_Timer] = {"TIMER", "", ""},
-  [SportMetric_Elapsed] = {"ELAPSED", "", ""},
-  [SportMetric_Distance] = {"DISTANCE", "km", "mi"},
-  [SportMetric_Pace] = {"PACE", "/km", "/mi"},
-  [SportMetric_AvgPace] = {"AVG PACE", "/km", "/mi"},
-  [SportMetric_LapPace] = {"LAP PACE", "/km", "/mi"},
-  [SportMetric_LapTime] = {"LAP TIME", "", ""},
-  [SportMetric_LapDistance] = {"LAP DIST", "km", "mi"},
-  [SportMetric_Speed] = {"SPEED", "km/h", "mph"},
-  [SportMetric_AvgSpeed] = {"AVG SPEED", "km/h", "mph"},
-  [SportMetric_MaxSpeed] = {"MAX SPEED", "km/h", "mph"},
-  [SportMetric_LapSpeed] = {"LAP SPEED", "km/h", "mph"},
-  [SportMetric_HeartRate] = {"HEART RATE", "bpm", "bpm"},
-  [SportMetric_HrZone] = {"HR ZONE", "", ""},
-  [SportMetric_AvgHr] = {"AVG HR", "bpm", "bpm"},
-  [SportMetric_Cadence] = {"CADENCE", "spm", "spm"},
-  [SportMetric_AvgCadence] = {"AVG CAD", "spm", "spm"},
-  [SportMetric_Elevation] = {"ELEVATION", "m", "ft"},
-  [SportMetric_Ascent] = {"ASCENT", "m", "ft"},
-  [SportMetric_Grade] = {"GRADE", "%", "%"},
-  [SportMetric_Power] = {"POWER", "W", "W"},
-  [SportMetric_AvgPower] = {"AVG POWER", "W", "W"},
-  [SportMetric_Clock] = {"TIME", "", ""},
-  [SportMetric_Laps] = {"LAPS", "", ""},
+  [SportMetric_Timer] = {"TIMER", "Timer", "", "", G(Timer)},
+  [SportMetric_Elapsed] = {"ELAPSED", "Elapsed time", "", "", G(Timer)},
+  [SportMetric_Distance] = {"DISTANCE", "Distance", "km", "mi", G(Distance)},
+  [SportMetric_Pace] = {"PACE", "Pace", "/km", "/mi", G(PaceSpeed)},
+  [SportMetric_AvgPace] = {"AVG PACE", "Average pace", "/km", "/mi", G(PaceSpeed)},
+  [SportMetric_LapPace] = {"LAP PACE", "Lap pace", "/km", "/mi", G(PaceSpeed)},
+  [SportMetric_LapTime] = {"LAP TIME", "Lap time", "", "", G(Timer)},
+  [SportMetric_LapDistance] = {"LAP DIST", "Lap distance", "km", "mi", G(Distance)},
+  [SportMetric_Speed] = {"SPEED", "Speed", "km/h", "mph", G(PaceSpeed)},
+  [SportMetric_AvgSpeed] = {"AVG SPEED", "Average speed", "km/h", "mph", G(PaceSpeed)},
+  [SportMetric_MaxSpeed] = {"MAX SPEED", "Maximum speed", "km/h", "mph", G(PaceSpeed)},
+  [SportMetric_LapSpeed] = {"LAP SPEED", "Lap speed", "km/h", "mph", G(PaceSpeed)},
+  [SportMetric_HeartRate] = {"HEART RATE", "Heart rate", "bpm", "bpm", G(HeartRate)},
+  [SportMetric_HrZone] = {"HR ZONE", "Heart rate zone", "", "", G(HeartRate)},
+  [SportMetric_AvgHr] = {"AVG HR", "Average heart rate", "bpm", "bpm", G(HeartRate)},
+  [SportMetric_Cadence] = {"CADENCE", "Cadence", "spm", "spm", G(Other)},
+  [SportMetric_AvgCadence] = {"AVG CAD", "Average cadence", "spm", "spm", G(Other)},
+  [SportMetric_Elevation] = {"ELEVATION", "Elevation", "m", "ft", G(Elevation)},
+  [SportMetric_Ascent] = {"ASCENT", "Ascent", "m", "ft", G(Elevation)},
+  [SportMetric_Grade] = {"GRADE", "Grade", "%", "%", G(Elevation)},
+  [SportMetric_Power] = {"POWER", "Power", "W", "W", G(Other)},
+  [SportMetric_AvgPower] = {"AVG POWER", "Average power", "W", "W", G(Other)},
+  [SportMetric_Clock] = {"TIME", "Time of day", "", "", G(Other)},
+  [SportMetric_Laps] = {"LAPS", "Lap number", "", "", G(Distance)},
+};
+
+#undef G
+
+static const char *const s_group_names[SportMetricGroupCount] = {
+  [SportMetricGroup_Timer] = "Timer",
+  [SportMetricGroup_Distance] = "Distance",
+  [SportMetricGroup_PaceSpeed] = "Pace and speed",
+  [SportMetricGroup_HeartRate] = "Heart rate",
+  [SportMetricGroup_Elevation] = "Elevation",
+  [SportMetricGroup_Other] = "Other",
 };
 
 const char *sport_metric_label(SportMetric metric) {
   return metric < SportMetricCount ? s_metrics[metric].label : "";
+}
+
+const char *sport_metric_name(SportMetric metric) {
+  return metric < SportMetricCount ? s_metrics[metric].name : "";
+}
+
+SportMetricGroup sport_metric_group(SportMetric metric) {
+  return metric < SportMetricCount ? s_metrics[metric].group : SportMetricGroup_Other;
+}
+
+const char *sport_metric_group_name(SportMetricGroup group) {
+  return group < SportMetricGroupCount ? s_group_names[group] : "";
+}
+
+size_t sport_metric_group_members(SportMetricGroup group, SportMetric *out, size_t max) {
+  size_t n = 0;
+
+  for (size_t m = 0; m < SportMetricCount; m++) {
+    if (s_metrics[m].group != group) {
+      continue;
+    }
+    if (n < max) {
+      out[n] = (SportMetric)m;
+    }
+    n++;
+  }
+
+  return n;
 }
 
 const char *sport_metric_unit(SportMetric metric, uint32_t unit_mm) {
@@ -54,6 +98,26 @@ const char *sport_metric_unit(SportMetric metric, uint32_t unit_mm) {
   }
 
   return unit_mm == SPORT_UNIT_MI_MM ? s_metrics[metric].unit_mi : s_metrics[metric].unit_km;
+}
+
+uint8_t sport_gnss_bars(bool fix, uint8_t sats, uint16_t hdop_x10) {
+  uint8_t bars;
+
+  if (!fix) {
+    return 0;
+  }
+  // Without an HDOP, the satellites alone
+  if (hdop_x10 == 0) {
+    bars = sats >= 10 ? 3 : sats >= 6 ? 2 : 1;
+  } else {
+    bars = hdop_x10 <= 10 ? 4 : hdop_x10 <= 15 ? 3 : hdop_x10 <= 25 ? 2 : 1;
+  }
+  // Few satellites: a good HDOP does not last
+  if (sats < 6 && bars > 2) {
+    bars = 2;
+  }
+
+  return bars;
 }
 
 void sport_format_duration(uint32_t s, char *buf, size_t len) {
