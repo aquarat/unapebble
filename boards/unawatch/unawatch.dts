@@ -74,6 +74,26 @@
 		startup-delay-us = <10000>;
 	};
 
+	// The heart rate sensor's supplies on the body module: PPG_EN on PF13 (an NCP110) and
+	// VLED_EN on PG10 (an NCP705), each with a board pull-down; 10 ms to come up, and off at
+	// least 20 ms before they come on again (the stock firmware's PAH8316LS.cpp). Off but while
+	// the sensor's driver measures.
+	ppg_ldo: regulator-ppg {
+		compatible = "regulator-fixed";
+		regulator-name = "ppg";
+		gpios = <&gpiof 13 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+	};
+
+	vled_ldo: regulator-vled {
+		compatible = "regulator-fixed";
+		regulator-name = "vled";
+		gpios = <&gpiog 10 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+	};
+
 	// The link2 module's supply, on whenever the watch is
 	vdd_link2: regulator-vdd-link2 {
 		compatible = "regulator-fixed";
@@ -300,6 +320,9 @@
 	pinctrl-names = "default";
 	clock-frequency = <400000>;
 	status = "okay";
+
+	// The PAH8316LS heart rate sensor at 0x40, INT1 on PF12, on ppg_ldo and vled_ldo, is defined
+	// with its driver in unawatch.c, as PebbleOS's HRM drivers are.
 
 	// The MS5837-02BA01, on the barometer's LDO
 	ms5837: pressure@76 {
