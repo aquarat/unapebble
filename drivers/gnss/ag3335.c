@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include "nmea.h"
+#include "pair.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -67,13 +68,14 @@ static const char *const s_state_names[] = {
 };
 
 #define MAX_STEPS 10U
-#define CMD_LEN   48U
+#define CMD_LEN   PAIR_AID_MAX_LEN
 #define STEP_LEN  32U
 
 // Commands a caller may send: queries, and settings of the running receiver, none to its flash
 static const char *const s_allowed[] = {
-  "002", "003", "004", "005", "006", "020", "021", "050", "051", "058", "059", "062", "063",
-  "064", "065", "066", "067", "068", "069", "072", "073", "080", "081", "104", "105", "382",
+  "002", "003", "004", "005", "006", "020", "021", "050", "051", "058",
+  "059", "062", "063", "064", "065", "066", "067", "068", "069", "072",
+  "073", "080", "081", "104", "105", "382", "470", "590", "600",
 };
 
 struct pbl_gnss_ag3335_data {
@@ -119,6 +121,21 @@ struct pbl_gnss_ag3335_data {
   char *user_reply;
   size_t user_reply_len;
   char user_cmd[4];
+
+  // Assistance waiting to go out, in this order: the time (a UTC at an uptime), the position,
+  // the orbits of one constellation. The command waiting is assistance.
+  bool aid_waiting;
+  bool aid_time;
+  uint64_t aid_utc_ms;
+  uint64_t aid_at_ms;
+  bool aid_pos;
+  char aid_pos_cmd[96];
+  uint8_t orbit_system;
+  bool orbit_header;
+  uint8_t orbit_count;
+  uint8_t orbit_next;
+  uint8_t orbits[PBL_GNSS_ORBIT_MAX_RECORDS][PBL_GNSS_ORBIT_RECORD_LEN];
+  uint32_t aid_sent;
 
   char version[64];
   uint32_t sentences[PBL_GNSS_SENTENCE_COUNT];
@@ -181,6 +198,11 @@ static void prv_power_off(const struct pbl_gnss_ag3335 *ag) {
   (void)pbl_delayed_work_cancel(&d->quiet_work);
   d->off_ms = pbl_uptime_ms();
   d->waiting[0] = '\0';
+  d->aid_waiting = false;
+  d->aid_time = false;
+  d->aid_pos = false;
+  d->orbit_count = 0U;
+  d->orbit_next = 0U;
 }
 
 static void prv_power_on(const struct pbl_gnss_ag3335 *ag) {
@@ -257,6 +279,46 @@ static void prv_command(const struct pbl_gnss_ag3335 *ag, const char *cmd) {
   prv_transmit(ag);
 }
 
+// The next assistance out, once the receiver is set up and no command waits
+static void prv_aid_next(const struct pbl_gnss_ag3335 *ag) {
+  struct pbl_gnss_ag3335_data *d = ag->data;
+  char cmd[CMD_LEN];
+  size_t n = 0U;
+
+  if (d->state != STATE_TRACKING || d->waiting[0] != '\0' || d->user_waiting) {
+    return;
+  }
+
+  while (n == 0U) {
+    if (d->aid_time) {
+      // Its time now, to the nearest second
+      const uint64_t utc_ms = d->aid_utc_ms + (pbl_uptime_ms() - d->aid_at_ms);
+
+      d->aid_time = false;
+      n = pair_format_time(cmd, sizeof(cmd), (int64_t)((utc_ms + 500U) / 1000U));
+    } else if (d->aid_pos) {
+      d->aid_pos = false;
+      n = (size_t)snprintf(cmd, sizeof(cmd), "%s", d->aid_pos_cmd);
+    } else if (d->orbit_next < d->orbit_count) {
+      const uint8_t *rec = d->orbits[d->orbit_next];
+      const bool header = d->orbit_header && d->orbit_next == 0U;
+      const uint8_t prn = header ? (d->orbit_system == PBL_GNSS_SYSTEM_GALILEO ? 0xFEU : 0xFFU)
+                                 : pair_epo_sv_prn(rec[3]);
+
+      d->orbit_next++;
+      n = pair_format_epo(cmd, sizeof(cmd), d->orbit_system, prn, rec);
+    } else {
+      d->orbit_count = 0U;
+      d->orbit_next = 0U;
+      return;
+    }
+  }
+
+  d->aid_waiting = true;
+  d->aid_sent++;
+  prv_command(ag, cmd);
+}
+
 static void prv_next_step(const struct pbl_gnss_ag3335 *ag) {
   struct pbl_gnss_ag3335_data *d = ag->data;
   const char *step;
@@ -266,6 +328,7 @@ static void prv_next_step(const struct pbl_gnss_ag3335 *ag) {
     d->waiting[0] = '\0';
     (void)pbl_delayed_work_cancel(&d->timeout_work);
     PBL_LOG_DBG("tracking");
+    prv_aid_next(ag);
     return;
   }
 
@@ -304,13 +367,18 @@ static void prv_timeout_fn(struct pbl_work *work) {
       prv_next_step(ag);
       break;
     case STATE_TRACKING:
-      if (d->user_waiting && d->sends < SENDS) {
+      if ((d->user_waiting || d->aid_waiting) && d->sends < SENDS) {
         prv_transmit(ag);
       } else if (d->user_waiting) {
         d->user_waiting = false;
         d->user_result = -ETIMEDOUT;
         d->waiting[0] = '\0';
         pbl_sem_give(&d->user_done);
+      } else if (d->aid_waiting) {
+        PBL_LOG_WRN("no acknowledgement of PAIR%s", d->waiting);
+        d->aid_waiting = false;
+        d->waiting[0] = '\0';
+        prv_aid_next(ag);
       }
       break;
     default:
@@ -356,6 +424,13 @@ static void prv_pair(const struct pbl_gnss_ag3335 *ag, char **f, int n) {
   uint32_t result = 0U;
 
   if (!ack) {
+    struct pbl_gnss_assist_request req;
+
+    // What it asks for: the time and its position as it starts, orbits once it has the time
+    if (pair_parse_request(f, n, &req)) {
+      pbl_gnss_report_assist_request(&ag->gnss, &req);
+      return;
+    }
     // Its firmware, asked for or as it says it after starting
     if ((strcmp(f[0], "PAIR020") == 0 || strcmp(f[0], "PAIR021") == 0) && n >= 2) {
       (void)snprintf(d->version, sizeof(d->version), "%s", f[1]);
@@ -396,6 +471,17 @@ static void prv_pair(const struct pbl_gnss_ag3335 *ag, char **f, int n) {
       PBL_LOG_WRN("PAIR%s: result %" PRIu32, d->waiting, result);
     }
     prv_next_step(ag);
+    return;
+  }
+
+  if (d->aid_waiting) {
+    (void)pbl_delayed_work_cancel(&d->timeout_work);
+    if (result != 0U) {
+      PBL_LOG_WRN("PAIR%s: result %" PRIu32, d->waiting, result);
+    }
+    d->aid_waiting = false;
+    d->waiting[0] = '\0';
+    prv_aid_next(ag);
     return;
   }
 
@@ -605,6 +691,52 @@ static void prv_get_stats(const struct pbl_gnss *gnss, struct pbl_gnss_stats *st
   stats->sats_tracked = d->sats_tracked;
   stats->best_cn0 = d->best_cn0;
   stats->time_to_fix_ms = d->ttff_ms;
+  stats->assists = d->aid_sent;
+}
+
+static int prv_assist(const struct pbl_gnss *gnss, const struct pbl_gnss_assist *a) {
+  const struct pbl_gnss_ag3335 *ag = prv_dev(gnss);
+  struct pbl_gnss_ag3335_data *d = ag->data;
+
+  if (d->state == STATE_OFF || d->state == STATE_FAILED) {
+    return -ENODEV;
+  }
+
+  switch (a->type) {
+    case PBL_GNSS_ASSIST_TIME:
+      d->aid_utc_ms = a->time.utc_ms;
+      d->aid_at_ms = pbl_uptime_ms();
+      d->aid_time = true;
+      break;
+    case PBL_GNSS_ASSIST_POSITION:
+      if (pair_format_position(d->aid_pos_cmd, sizeof(d->aid_pos_cmd), a->position.lat_e7,
+                               a->position.lon_e7, a->position.alt_cm, a->position.acc_m,
+                               a->position.acc_vert_m) == 0U) {
+        return -EINVAL;
+      }
+      d->aid_pos = true;
+      break;
+    case PBL_GNSS_ASSIST_ORBITS:
+      if (a->orbits.count == 0U || a->orbits.count > PBL_GNSS_ORBIT_MAX_RECORDS ||
+          a->orbits.system >= PBL_GNSS_SYSTEM_COUNT) {
+        return -EINVAL;
+      }
+      if (d->orbit_next < d->orbit_count) {
+        return -ENOMEM;
+      }
+      memcpy(d->orbits, a->orbits.records, (size_t)a->orbits.count * PBL_GNSS_ORBIT_RECORD_LEN);
+      d->orbit_system = a->orbits.system;
+      d->orbit_header = a->orbits.header;
+      d->orbit_count = a->orbits.count;
+      d->orbit_next = 0U;
+      break;
+    default:
+      return -ENOTSUP;
+  }
+
+  prv_aid_next(ag);
+
+  return 0;
 }
 
 static bool prv_allowed(const char *cmd) {
@@ -642,7 +774,7 @@ int pbl_gnss_ag3335_command(const struct pbl_gnss *gnss, const char *cmd, char *
     pbl_gnss_unlock(gnss);
     return ret;
   }
-  if (d->user_waiting) {
+  if (d->user_waiting || d->waiting[0] != '\0') {
     pbl_gnss_unlock(gnss);
     return -EBUSY;
   }
@@ -672,6 +804,7 @@ int pbl_gnss_ag3335_command(const struct pbl_gnss *gnss, const char *cmd, char *
     ret = -ETIMEDOUT;
   }
   d->user_reply = nullptr;
+  prv_aid_next(ag);
   pbl_gnss_unlock(gnss);
 
   return ret;
@@ -682,6 +815,7 @@ const struct pbl_gnss_ops pbl_gnss_ag3335_ops = {
   .start = prv_start,
   .stop = prv_stop,
   .get_stats = prv_get_stats,
+  .assist = prv_assist,
 };
 
 #include PBL_DT_INSTANCES(airoha_ag3335m)

@@ -101,8 +101,10 @@ static int prv_cmd_status(const struct pbl_shell *sh) {
         st.sentences[PBL_GNSS_SENTENCE_GSA], st.sentences[PBL_GNSS_SENTENCE_GSV],
         st.sentences[PBL_GNSS_SENTENCE_PROPRIETARY], st.sentences[PBL_GNSS_SENTENCE_OTHER], st.bad,
         st.overruns);
-    pbl_shell_print(sh, "epochs %" PRIu32 ", %u tracked, best %u dB-Hz, first fix %" PRIu32 " ms",
-                    st.epochs, st.sats_tracked, st.best_cn0, st.time_to_fix_ms);
+    pbl_shell_print(sh,
+                    "epochs %" PRIu32 ", %u tracked, best %u dB-Hz, first fix %" PRIu32
+                    " ms, %" PRIu32 " assistance commands",
+                    st.epochs, st.sats_tracked, st.best_cn0, st.time_to_fix_ms, st.assists);
   }
 
   if (pbl_gnss_peek(GNSS, &fix) != 0) {

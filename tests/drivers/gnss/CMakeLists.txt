@@ -22,3 +22,11 @@ pbl_clar_test(test_nmea
   INCLUDES
     drivers/gnss
 )
+
+pbl_clar_test(test_pair
+  SOURCES
+    drivers/gnss/nmea.c
+    drivers/gnss/pair.c
+  INCLUDES
+    drivers/gnss
+)
