@@ -432,6 +432,15 @@
       ]
     },
     {
+      "id": -201,
+      "enum": "MAPS",
+      "md_fn": "maps_app_get_info",
+      "ifdefs": [
+        "CONFIG_APP_MAPS"
+      ],
+      "color_argb8": "GColorIslamicGreenARGB8"
+    },
+    {
       "id": -200,
       "enum": "FIELD_TEST",
       "md_fn": "field_test_app_get_info",

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_MAPS
+    bool "Maps app"
+    default y if SERVICE_MAPS
+    depends on SERVICE_MAPS
+    help
+      A launcher app showing the stored map and route and their room,
+      with a Load maps screen that lets a browser send new ones over
+      Bluetooth or USB while it is open, and deleting them.

@@ -7,6 +7,7 @@ rsource "demo/Kconfig"
 rsource "prf/Kconfig"
 rsource "system/field_test/Kconfig"
 rsource "system/lab/Kconfig"
+rsource "system/maps/Kconfig"
 rsource "system/sport/Kconfig"
 rsource "watch/Kconfig"
 
