@@ -1,6 +1,7 @@
-# UNA Watch: map and route files, and their transfer
+# UNA Watch: map, route and orbit files, and their transfer
 
-The files the Sport apps draw their map and planned route from, and the
+The files the Sport apps draw their map and planned route from, the orbit
+predictions that speed up the GNSS receiver's first fix, and the
 protocol that loads them from a browser over Bluetooth, USB or, for
 development, the console. `include/pbl/services/maps.h` has the same
 definitions for the firmware; `tools/una/maploader` writes the files and
@@ -144,6 +145,41 @@ this version.
 The loader simplifies a GPX track or route (Douglas-Peucker, from 2 m, more
 until it fits) to at most 2048 points.
 
+## Orbit file (UEPO)
+
+Airoha's EPO records for the AG3335 receiver (decision 261130-173626-01), as
+the receiver takes them with PAIR471, after a header. A record is 72 bytes: the
+GPS hour its six hours start at (u24, hours since 1980-01-06, GPS time), the
+satellite (1 to 32 GPS, 33 to 39 QZSS, 65 to 88 GLONASS, 101 to 136 Galileo, 190
+to 198 and 201 to 254 BeiDou, 0 for none), then the prediction. The records of a
+set, one a satellite, come together; sets follow each other six hours apart.
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| 0 | char[4] | `UEPO` |
+| 4 | u16 | version, 1 |
+| 6 | u16 | header size, 64 |
+| 8 | u32 | file size: 64 + sets × records a set × 72 |
+| 12 | u32 | CRC-32/ISO-HDLC of bytes 16 to the end |
+| 16 | u32 | the first set's GPS hour, a multiple of 6 |
+| 20 | u16 | sets, at least 1 |
+| 22 | u16 | records a set, 1 to 128 |
+| 24 | u8 | constellations: bit 0 GPS, 1 GLONASS, 2 Galileo, 3 BeiDou, 4 QZSS |
+| 25 | u8 | flags, 0 |
+| 26 | u16 | 0 |
+| 28 | u32 | when the source published the predictions, Unix time, 0 if unknown |
+| 32 | u8[8] | 0 |
+| 40 | char[24] | name, UTF-8, NUL padded |
+| 64 | u8[72] × n | the records |
+
+At most 225,856 bytes (14 days of GPS and GLONASS). The loader takes the days
+asked for, from the set holding the present, out of MediaTek's GPS file
+(`EPO.DAT`, 30 days, sets of 32): 7 days are 64,576 bytes. When the receiver
+asks for a constellation's orbits for a time, the watch gives the records of
+that constellation in the set holding it whose own hour is the set's.
+Galileo and BeiDou would need the header record Airoha's files have before
+their sets, which this version does not carry.
+
 ## Transfer protocol
 
 A conversation of frames between the host (the browser) and the watch:
@@ -155,12 +191,12 @@ frame := u16 length (of type and payload), u8 type, payload
 | Type | Name | Direction | Payload |
 | --- | --- | --- | --- |
 | 0x01 | HELLO | host → watch | u8 protocol version, 1 |
-| 0x02 | BEGIN | host → watch | u8 kind (1 map, 2 route), u8 0, u32 size, u32 CRC-32 of the whole file |
+| 0x02 | BEGIN | host → watch | u8 kind (1 map, 2 route, 3 orbits), u8 0, u32 size, u32 CRC-32 of the whole file |
 | 0x03 | DATA | host → watch | u32 offset, bytes |
 | 0x04 | END | host → watch | none |
 | 0x05 | CANCEL | host → watch | none |
 | 0x06 | DELETE | host → watch | u8 kind |
-| 0x81 | INFO | watch → host | u8 version, u8 flags (bit 0: transfers allowed now), u16 most DATA bytes a frame, u16 window, u16 0, u32 largest map, u32 bytes free for a file, u32 map size, u32 map CRC, u32 route size, u32 route CRC (sizes 0 for none) |
+| 0x81 | INFO | watch → host | u8 version, u8 flags (bit 0: transfers allowed now), u16 most DATA bytes a frame, u16 window, u16 0, u32 largest map, u32 bytes free for a file, u32 map size, u32 map CRC, u32 route size, u32 route CRC, then u32 orbit file size, u32 its CRC, u32 the Unix time it holds until (sizes and time 0 for none; a firmware without orbit files sends the first 32 bytes only) |
 | 0x82 | READY | watch → host | u8 status, u32 offset to send from |
 | 0x83 | ACK | watch → host | u32 offset: everything before it is stored |
 | 0x84 | DONE | watch → host | u8 status |
@@ -168,7 +204,7 @@ frame := u16 length (of type and payload), u8 type, payload
 
 Statuses: 0 ok, 1 busy, 2 no space, 3 invalid, 4 CRC mismatch, 5 not
 allowed, 6 I/O error, 7 no transfer, 8 wrong offset, 9 larger than the
-watch takes, 10 not a map or route of a version the watch reads.
+watch takes, 10 not a file of a kind and version the watch reads.
 
 1. The host sends HELLO; the watch answers INFO. Transfers are allowed only
    while the watch shows its **Load maps** screen, and over Bluetooth only on
@@ -185,7 +221,7 @@ watch takes, 10 not a map or route of a version the watch reads.
    CRC and its header, makes it the current map or route at once (the old one
    stays readable to whoever has it open), and answers DONE. CANCEL drops the
    transfer and its data at any point; DONE answers it.
-5. DELETE removes the stored map or route; DONE answers it.
+5. DELETE removes the stored map, route or orbit file; DONE answers it.
 
 A file the watch has no room for while keeping the current one is refused
 with status 2. A map larger than its limit (INFO) is refused with status 9.

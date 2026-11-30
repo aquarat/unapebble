@@ -636,7 +636,7 @@ takes every one used here with those layouts.
 | PG5 | GPIO out PP | SENSOR2_RST_L | Really **GNSS_EN**, active high, with a pull-up on the GPS board. Driven low (GNSS off) at boot (`main.cpp:793-798`). |
 | PA1 | EXTI1, rising, NP | SENSOR2_INT2 | BMI270 interrupt |
 | PC2 | EXTI2, rising, PD (SPI2_MISO in the `.ioc`) | SENSOR2_MISO | BMM350 interrupt |
-| PC3 / PD1 | SPI2 MOSI / SCK | SENSOR2_MOSI / SCK | Unused. PC3 has a pull-down on the GPS board (RTC_EINT). |
+| PC3 / PD1 | SPI2 MOSI / SCK | SENSOR2_MOSI / SCK | PC3: the AG3335M's RTC_EINT, pulled down on the GPS board; a pulse high wakes the receiver from its backup (RTC) mode. UNA's firmware never drives it; PebbleOS does (decision 261130-173626-04). PD1 unused. |
 | PB12 | GPIO | SENSOR2_CS | Unused |
 | PD12 / PD13 | I2C4 SCL / SDA, AF4 | SENSOR2_SCL / SDA | EEPROM, BMI270, BMM350 |
 
@@ -675,6 +675,13 @@ decisions 261127-194525-01 and -02), indoors:
   0.8 to 1.0 mA off (index, Power).
 - **Start-up garbage**: each power-up gives 4 lines that are not sentences
   (bad checksums or stray characters) before `$PAIR001,002`.
+- **Assistance** (from UNA's kernel and Airoha's module documents, not yet
+  measured on the watch): the receiver asks with `$PAIR010,<type>,<system>`
+  (1 time, 2 position, 0 orbits with `<week>,<tow>`), and takes `PAIR590` (UTC),
+  `PAIR600` (position, uncertainties in metres) and `PAIR471` (one EPO record a
+  command, 18 words in hexadecimal). `PAIR650,0` puts it in its backup mode with
+  its clock and RAM kept; RTC_EINT (PC3) wakes it. Decisions 261130-173626-01
+  to -04.
 
 #### 2.6.2 The BMI270 and the BMM350 (measured)
 
@@ -805,7 +812,7 @@ recorded it (decisions 261130-104810-01 and -02). Nothing was disassembled.
 | SPI2 | PD1 / PC2 / PC3 | – | Unused. Pins are reused as GPIO (section 2.6). |
 | SPI3 | PG9 / PG10 / PD6 | – | Unused. Pins are reused as GPIO (section 2.7). |
 | **USART3** | PC4 TX, AF7 | 921600 8N1, TX only | Debug log (section 8) |
-| **LPUART1** | PA2 TX / PA3 RX, AF8 | 921600, no flow control, MSIK 4 MHz clock | **AG3335M GNSS**. TX on GPDMA1 channel 10. RX on channel 11 as a circular linked list with idle detection. GNSS_EN is PG5, active high; the kernel waits for `$PAIR001,002` after power-up. There is no reset or wake GPIO (`L/Source/Hardware/AG3335/AirohaBase.cpp:586-599,938-972`). |
+| **LPUART1** | PA2 TX / PA3 RX, AF8 | 921600, no flow control, MSIK 4 MHz clock | **AG3335M GNSS**. TX on GPDMA1 channel 10. RX on channel 11 as a circular linked list with idle detection. GNSS_EN is PG5, active high; the kernel waits for `$PAIR001,002` after power-up. The kernel uses no reset or wake GPIO (`L/Source/Hardware/AG3335/AirohaBase.cpp:586-599,938-972`); PC3 is the receiver's RTC_EINT (section 2.6). |
 | USART1 / USART2 | PA9 / PA10, PA2 / PA3 (AF7) | – | Driver exists, but no instance uses it |
 | **SDMMC1** | PC12 CK, PD2 CMD, PC8–PC11 D0–D3 (AF12, PU) | 4-bit bus, `ClockDiv` 0 after init, kernel clock PLL1Q 80 MHz | **eMMC** (4 GB, per the `U5A5-04G` example). Power: EMMC_EN PD10. Hardware flow control on, power-save clock on (`Mmc.cpp:255-268,337-379`). |
 | **USB_OTG_HS** | PA11 / PA12, internal HS PHY | HS | Device mode, CDC (VCP) + MSC (`main.h:263-266`). PHY reference is HSE 16 MHz. PebbleOS's `drivers/udc/dwc2.c` is the matching IP (inferred). |

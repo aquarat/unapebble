@@ -28,8 +28,11 @@ display (LS012B7DD06A), the haptics (DRV2625), the fuel gauge's cell model
 sensors (the BMI270's interrupt pin, the BMM350's mounting, the MS5837's power
 sequence and checks, the PAH8316's supplies, their timing, its interrupt and
 its I2C bus, from its PAH8316LS.cpp, InstancePAH8316LS.cpp and SensorBody.cpp)
-and the GNSS receiver (AG3335M: its UART settings and its
-start-up commands); the
+and the GNSS receiver (AG3335M: its UART settings, its
+start-up commands, and its assistance: the aiding requests it answers, the
+formats of its time, position and EPO commands, the EPO records' layout and
+the mapping of their satellite IDs, from its AirohaBase.cpp, AirohaAiding.cpp
+and AirohaEpoParser.cpp); the
 format of its .ota update files (tools/una/pack_ota.py makes the same files);
 the analysis in docs/boards/unawatch/hardware.md, which cites its sources
 file by file; and tools/una/SecurityKeys.pem, the update key every UNA

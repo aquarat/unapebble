@@ -136,6 +136,23 @@ Paths take the most (0.9 MB), then parks and grass, service roads, tracks,
 minor roads, woods and streams. A map with buildings is larger than the
 4 MB the watch takes for a city of this size: pick a smaller area for them.
 
+## Satellite data
+
+The same page loads **satellite data** for the GNSS: MediaTek's predicted GPS
+orbits (EPO), which let the receiver find its first fix in seconds instead of
+waiting to read each satellite's orbit from the sky (decision
+261130-173626-01). Under **5. Satellite data**, press **Get satellite data**,
+choose the days (7 by default; the predictions are less accurate the further
+ahead they go), and **Send satellite data** with the watch connected on its
+**Load maps** screen. The file is 64 KB for 7 days. **Maps** in the launcher
+shows **Satellite data** and the days it has left; load it again before it runs
+out. Without it the watch still gives the receiver the time and its last
+position at every start.
+
+The page fetches the file through its own site, `/epo/EPO.DAT`, as MediaTek's
+server does not let pages fetch it directly. Only GPS predictions are
+available; the other constellations are found unaided.
+
 ## Credits
 
 The maps are made from [OpenStreetMap](https://www.openstreetmap.org/copyright)

@@ -14,6 +14,9 @@ the UNA Watch running unapebble and loads them onto it. It is served at
   the browser to the watch's map format (UMAP), and a GPX track or route to
   its route format (URTE).
 - It sends them over Web Bluetooth or WebUSB, resuming after a dropped link.
+- It sends satellite data for the watch's GNSS too: MediaTek's predicted GPS
+  orbits (EPO), fetched through the site's Worker at `/epo/EPO.DAT`, the days
+  chosen wrapped in the watch's orbit format (UEPO).
 
 The formats and the protocol are in
 [`docs/boards/unawatch/maps-format.md`](../../../docs/boards/unawatch/maps-format.md)
@@ -30,6 +33,8 @@ Map data © OpenStreetMap contributors, © OpenMapTiles; tiles by OpenFreeMap.
 | `src/geom.ts` | clipping (Sutherland-Hodgman, Liang-Barsky), Douglas-Peucker, quantising |
 | `src/convert.ts` | vector tile → map tile; levels; the whole map |
 | `src/umap.ts`, `src/route.ts` | map and route files, GPX |
+| `src/epo.ts` | EPO files checked, the watch's orbit file (UEPO) |
+| `src/worker/` | the site's Worker: `/epo/EPO.DAT`, fetched from MediaTek, checked and cached |
 | `src/tiles.ts` | fetching tiles within OpenFreeMap's terms, caching |
 | `src/protocol.ts` | the transfer protocol: frames and the client |
 | `src/web/` | the page, Web Bluetooth and WebUSB transports |
@@ -116,14 +121,16 @@ $D node cli-dist/cli.js convert --bbox 8.35,47.25,8.75,47.50 --name Zurich \
   -o ../../../build-maps/zurich.umap --cache ../../../build-maps/tilecache \
   [--buildings] [--gpx in.gpx -o-route out.urte]
 $D node cli-dist/cli.js route --gpx in.gpx -o out.urte [--name NAME]
+# An orbit file of 7 days from now, from a downloaded EPO.DAT:
+$D node cli-dist/cli.js epo --epo EPO.DAT -o out.uepo [--days 7]
 # Per-level tiles, bytes per class (approximate), largest tiles:
 $D node cli-dist/cli.js stats ../../../build-maps/zurich.umap
 # The canonical text dump (as in tests/fixtures/maps):
-$D node cli-dist/cli.js dump FILE.umap|FILE.urte
+$D node cli-dist/cli.js dump FILE.umap|FILE.urte|FILE.uepo
 # Over the watch's console on a raw TCP serial bridge (development):
 $D node cli-dist/cli.js info   --tcp HOST:PORT
 $D node cli-dist/cli.js send   --tcp HOST:PORT zurich.umap simloop.urte [--verbose]
-$D node cli-dist/cli.js delete --tcp HOST:PORT map|route
+$D node cli-dist/cli.js delete --tcp HOST:PORT map|route|epo
 ```
 
 Paths are inside the container, relative to `tools/una/maploader`; the
@@ -152,6 +159,19 @@ are most of it; buildings add 2.9 MB. The page's size estimate (8 KB a z14
 tile, 16 KB with buildings, 8 KB a z12 tile) comes from this city, so it is on
 the high side for the countryside.
 
+## Satellite data (`/epo/EPO.DAT`)
+
+MediaTek publishes `https://epodownload.mediatek.com/EPO.DAT` (GPS, 30 days,
+276,480 bytes, renewed daily) with `EPO.MD5`, without credentials and without
+CORS headers, so the page cannot fetch it itself. The Worker
+(`src/worker/`, `run_worker_first` for `/epo/*` in `wrangler.jsonc`) answers
+`GET`/`HEAD /epo/EPO.DAT` and nothing else: it fetches that one URL and its MD5
+file, checks the size (at most 512 KiB), the MD5 and the records, keeps it 6
+hours in the edge cache (browsers 1 hour, the upstream's `Last-Modified` in
+`X-EPO-Last-Modified`), and answers 502, uncached, if anything fails. Nothing
+of the request reaches the upstream. `npx wrangler dev` serves it locally.
+Decision 261130-173626-02 has the source and its terms.
+
 ## Deploy
 
 `.forgejo/workflows/maploader.yml` runs the checks and `wrangler deploy
@@ -165,6 +185,6 @@ name through 1.1.1.1.
 
 By hand: `CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... npx wrangler
 deploy` from this directory after `npm run build`. The site is a Workers
-static-assets project named `unapebble` on the custom domain
+project named `unapebble`, static assets and the `/epo/*` Worker, on the custom domain
 `unapebble.aquarat.co.uk`; `public/_headers` sets its CSP, caching and
 `no-transform` (which keeps Cloudflare from injecting its analytics script).
