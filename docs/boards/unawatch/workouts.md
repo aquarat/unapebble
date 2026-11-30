@@ -105,10 +105,44 @@ searching): some 15 hours of recording on a full charge.
 
 ## Getting the workouts off the watch
 
-For now this goes over the USB developer access, so it needs a debug build,
+### As a USB drive
+
+Plug the watch into a computer: a drive named **UNA WATCH** appears, with one
+FIT file for each saved workout, named by its start in the watch's time, its
+sport and, for a second one in the same minute, a number:
+
+```text
+2026-11-28-1123-run.fit
+2026-11-28-1137-walk.fit
+2026-11-29-1926-walk.fit
+```
+
+Copy them off, then eject the drive before unplugging. The drive is read-only:
+nothing on it can be changed or deleted from the computer. A workout being
+recorded shows once it is saved; one saved or deleted while the drive is in
+use makes the drive go away for a few seconds and come back with the change.
+Once ejected, the drive comes back at the next plug-in.
+
+**Settings > System > USB Drive** turns it off (it is on by default): whoever
+plugs the watch into a computer can copy the tracks, as with any watch that
+shows a drive. Plugged into a charger, the watch gives the USB up after 10 s
+and saves its power as usual.
+
+The files are the same, byte for byte, as `workouts.py` below downloads.
+
+It works on Linux (and so should on Android and ChromeOS, which share its
+USB storage driver): the drive, its files, copying, ejecting, a workout saved
+while plugged in. **macOS does not show the drive yet**: the Mac reads the
+watch's USB descriptors and stops there (see the decision log,
+261128-142600-01). Windows is not tried yet. On a Mac, for now, get the files
+with `workouts.py` below, over the developer access of a debug build; later
+they will come over Bluetooth.
+
+### With the developer access
+
+This goes over the USB developer access, so it needs a debug build,
 or **Settings > System > Debugging > USB Developer** on: while it is on,
 anyone with a cable can read the watch's memory, so turn it off afterwards.
-A USB drive showing the FIT files, without the developer access, is planned.
 
 On a computer with Python 3 and the firmware's `tools/una` directory (in its
 sources, or the tether host tools of a release), plug the watch in and run:

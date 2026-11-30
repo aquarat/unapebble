@@ -10,6 +10,17 @@
 #include <pbl/kernel/malloc.h>
 #include <pbl/logging/logging.h>
 
+#ifdef CONFIG_USB_DRIVE
+#include <pbl/services/usb_drive.h>
+#endif
+
+// What the workouts' USB drive shows changes
+static void prv_changed(void) {
+#ifdef CONFIG_USB_DRIVE
+  usb_drive_contents_changed();
+#endif
+}
+
 static bool prv_header_ok(const SportJournalHeader *hdr, uint32_t start_utc, uint16_t segment) {
   return hdr->magic == SPORT_JOURNAL_MAGIC && hdr->version == SPORT_JOURNAL_VERSION &&
          hdr->record_size == SPORT_JOURNAL_RECORD_SIZE &&
@@ -46,6 +57,30 @@ int sport_journal_reader_open(SportJournalReader *r, uint32_t start_utc) {
   *r = (SportJournalReader){.start_utc = start_utc};
 
   return prv_open_segment(r, 0);
+}
+
+int sport_journal_reader_seek(SportJournalReader *r, uint32_t start_utc, uint16_t segment,
+                              uint16_t index) {
+  int ret;
+
+  *r = (SportJournalReader){.start_utc = start_utc};
+  if (index > SPORT_JOURNAL_PER_SEGMENT) {
+    return -EINVAL;
+  }
+  ret = prv_open_segment(r, segment);
+  if (ret != 0) {
+    return ret;
+  }
+  if (index != 0 &&
+      pbl_fs_seek(&r->file,
+                  (off_t)(sizeof(SportJournalHeader) + (size_t)index * sizeof(SportJournalRecord)),
+                  PBL_FS_SEEK_SET) < 0) {
+    sport_journal_reader_close(r);
+    return -EINVAL;
+  }
+  r->index = index;
+
+  return 0;
 }
 
 static bool prv_erased(const SportJournalRecord *rec) {
@@ -265,6 +300,7 @@ int sport_store_write_summary(uint32_t start_utc, uint8_t sport, const SportJour
     ret = -EIO;
   }
   pbl_fs_close(&file);
+  prv_changed();
 
   return ret;
 }
@@ -290,6 +326,7 @@ void sport_store_delete(uint32_t start_utc) {
 
   sport_journal_summary_path(path, start_utc);
   pbl_fs_unlink(path);
+  prv_changed();
   for (uint16_t seg = 0; seg < SPORT_JOURNAL_MAX_SEGMENTS; seg++) {
     sport_journal_segment_path(path, start_utc, seg);
     if (pbl_fs_unlink(path) < 0) {
