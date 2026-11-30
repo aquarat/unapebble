@@ -33,6 +33,9 @@ bool sport_recorder_is_truncated(void);
 //! Add the second the engine just processed.
 void sport_recorder_sample(const SportEngine *engine, const SportSample *sample, uint32_t time_s);
 
+//! Add the RR intervals of a sample, if it has any.
+void sport_recorder_rr(const SportSample *sample, uint32_t time_s);
+
 //! Add an event without statistics, and write.
 void sport_recorder_event(uint8_t event, uint32_t time_s);
 

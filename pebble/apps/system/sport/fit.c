@@ -14,6 +14,8 @@
 enum {
   BASE_ENUM = 0x00,
   BASE_UINT8 = 0x02,
+  BASE_STRING = 0x07,
+  BASE_BYTE = 0x0d,
   BASE_UINT16 = 0x84,
   BASE_SINT32 = 0x85,
   BASE_UINT32 = 0x86,
@@ -27,6 +29,9 @@ enum {
   MESG_RECORD = 20,
   MESG_EVENT = 21,
   MESG_ACTIVITY = 34,
+  MESG_HRV = 78,
+  MESG_FIELD_DESCRIPTION = 206,
+  MESG_DEVELOPER_DATA_ID = 207,
 };
 
 enum {
@@ -36,7 +41,27 @@ enum {
   LOCAL_LAP,
   LOCAL_SESSION,
   LOCAL_ACTIVITY,
+  LOCAL_DEVELOPER_DATA_ID,
+  LOCAL_FIELD_DESCRIPTION,
+  LOCAL_HRV,
 };
+
+// The developer fields of every record: the heart rate of each source, under fixed names.
+enum {
+  DEV_INDEX = 0,
+  DEV_FIELD_WRIST_HR = 0,
+  DEV_FIELD_STRAP_HR = 1,
+};
+
+// unapebble's application id for its developer fields, a random UUID that never changes.
+static const uint8_t s_application_id[16] = {
+  0x7b, 0x2e, 0x51, 0x0c, 0x9a, 0x4f, 0x4d, 0x63, 0xb1, 0x58, 0x2f, 0x86, 0xe4, 0x0d, 0x3a, 0x71,
+};
+
+#define DEV_NAME_LEN  16
+#define DEV_UNITS_LEN 8
+// RR intervals an hrv message carries
+#define HRV_TIMES 5
 
 enum {
   FIT_SPORT_GENERIC = 0,
@@ -113,6 +138,30 @@ static const FitField s_session[] = {
   {28, 1, BASE_ENUM},    {254, 2, BASE_UINT16},
 };
 
+// Developer fields after the record's own: field number, size, developer data index.
+static const FitField s_record_dev[] = {
+  {DEV_FIELD_WRIST_HR, 1, DEV_INDEX},
+  {DEV_FIELD_STRAP_HR, 1, DEV_INDEX},
+};
+
+static const FitField s_developer_data_id[] = {
+  {1, sizeof(s_application_id), BASE_BYTE},
+  {3, 1, BASE_UINT8},
+};
+
+static const FitField s_field_description[] = {
+  {0, 1, BASE_UINT8},
+  {1, 1, BASE_UINT8},
+  {2, 1, BASE_UINT8},
+  {3, DEV_NAME_LEN, BASE_STRING},
+  {8, DEV_UNITS_LEN, BASE_STRING},
+  {14, 2, BASE_UINT16},
+};
+
+static const FitField s_hrv[] = {
+  {0, 2 * HRV_TIMES, BASE_UINT16},
+};
+
 static const FitField s_activity[] = {
   {253, 4, BASE_UINT32}, {0, 4, BASE_UINT32}, {1, 2, BASE_UINT16}, {2, 1, BASE_ENUM},
   {3, 1, BASE_ENUM},     {4, 1, BASE_ENUM},   {5, 4, BASE_UINT32},
@@ -135,18 +184,76 @@ static void prv_out(SportFitEncoder *enc, const void *data, size_t len) {
   }
 }
 
-static void prv_define(SportFitEncoder *enc, uint8_t local, uint16_t global, const FitField *fields,
-                       size_t n) {
-  uint8_t hdr[6] = {0x40 | local, 0, 0, (uint8_t)global, (uint8_t)(global >> 8), (uint8_t)n};
+// A definition, with developer fields after the message's own if @p dev.
+static void prv_define_dev(SportFitEncoder *enc, uint8_t local, uint16_t global,
+                           const FitField *fields, size_t n, const FitField *dev, size_t num_dev) {
+  uint8_t hdr[6] = {
+    (uint8_t)(0x40 | (num_dev ? 0x20 : 0) | local),
+    0,
+    0,
+    (uint8_t)global,
+    (uint8_t)(global >> 8),
+    (uint8_t)n
+  };
 
   if (enc->defined & (1U << local)) {
     return;
   }
-  enc->defined |= (uint8_t)(1U << local);
+  enc->defined |= (uint16_t)(1U << local);
   prv_out(enc, hdr, sizeof(hdr));
   for (size_t i = 0; i < n; i++) {
     const uint8_t f[3] = {fields[i].num, fields[i].size, fields[i].base};
     prv_out(enc, f, sizeof(f));
+  }
+  if (num_dev) {
+    const uint8_t count = (uint8_t)num_dev;
+    prv_out(enc, &count, 1);
+    for (size_t i = 0; i < num_dev; i++) {
+      // For developer fields, the third byte is the developer data index
+      const uint8_t f[3] = {dev[i].num, dev[i].size, dev[i].base};
+      prv_out(enc, f, sizeof(f));
+    }
+  }
+}
+
+static void prv_define(SportFitEncoder *enc, uint8_t local, uint16_t global, const FitField *fields,
+                       size_t n) {
+  prv_define_dev(enc, local, global, fields, n, NULL, 0);
+}
+
+static void prv_out_string(SportFitEncoder *enc, const char *str, size_t size) {
+  char buf[DEV_NAME_LEN] = {};
+
+  strncpy(buf, str, size - 1);
+  prv_out(enc, buf, size);
+}
+
+// The developer data id and a description of each developer field, once at the start.
+static void prv_developer_fields(SportFitEncoder *enc) {
+  static const struct {
+    uint8_t num;
+    const char *name;
+  } fields[] = {
+    {DEV_FIELD_WRIST_HR, "wrist_hr"},
+    {DEV_FIELD_STRAP_HR, "strap_hr"},
+  };
+  uint8_t b;
+
+  prv_define(enc, LOCAL_DEVELOPER_DATA_ID, MESG_DEVELOPER_DATA_ID, FIELDS(s_developer_data_id));
+  b = LOCAL_DEVELOPER_DATA_ID;
+  prv_out(enc, &b, 1);
+  prv_out(enc, s_application_id, sizeof(s_application_id));
+  b = DEV_INDEX;
+  prv_out(enc, &b, 1);
+
+  prv_define(enc, LOCAL_FIELD_DESCRIPTION, MESG_FIELD_DESCRIPTION, FIELDS(s_field_description));
+  for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+    const uint8_t head[4] = {LOCAL_FIELD_DESCRIPTION, DEV_INDEX, fields[i].num, BASE_UINT8};
+    const uint8_t mesg[2] = {(uint8_t)MESG_RECORD, (uint8_t)(MESG_RECORD >> 8)};
+    prv_out(enc, head, sizeof(head));
+    prv_out_string(enc, fields[i].name, DEV_NAME_LEN);
+    prv_out_string(enc, "bpm", DEV_UNITS_LEN);
+    prv_out(enc, mesg, sizeof(mesg));
   }
 }
 
@@ -249,6 +356,7 @@ void sport_fit_begin(SportFitEncoder *enc, const SportFitInfo *info, uint32_t to
   };
   prv_define(enc, LOCAL_FILE_ID, MESG_FILE_ID, FIELDS(s_file_id));
   prv_data(enc, LOCAL_FILE_ID, FIELDS(s_file_id), v);
+  prv_developer_fields(enc);
 }
 
 static void prv_record(SportFitEncoder *enc, const SportJournalRecord *rec) {
@@ -280,8 +388,31 @@ static void prv_record(SportFitEncoder *enc, const SportJournalRecord *rec) {
     frac,
   };
 
-  prv_define(enc, LOCAL_RECORD, MESG_RECORD, FIELDS(s_record));
+  const uint8_t dev[] = {
+    rec->wrist_hr ? rec->wrist_hr : INVALID_UINT8,
+    rec->strap_hr ? rec->strap_hr : INVALID_UINT8,
+  };
+
+  prv_define_dev(enc, LOCAL_RECORD, MESG_RECORD, FIELDS(s_record), FIELDS(s_record_dev));
   prv_data(enc, LOCAL_RECORD, FIELDS(s_record), v);
+  prv_out(enc, dev, sizeof(dev));
+}
+
+// RR intervals, in ms, HRV_TIMES an hrv message, the last padded with invalid values.
+static void prv_hrv(SportFitEncoder *enc, const SportJournalRr *rr) {
+  const size_t count = rr->count < SPORT_JOURNAL_MAX_RR ? rr->count : SPORT_JOURNAL_MAX_RR;
+
+  for (size_t i = 0; i < count; i += HRV_TIMES) {
+    uint8_t b[1 + 2 * HRV_TIMES] = {LOCAL_HRV};
+    for (size_t j = 0; j < HRV_TIMES; j++) {
+      const uint32_t ms = i + j < count ? (rr->rr[i + j] * 1000U + 512U) / 1024U : INVALID_UINT16;
+      const uint32_t v = ms < INVALID_UINT16 ? ms : INVALID_UINT16 - 1U;
+      b[1 + 2 * j] = (uint8_t)(i + j < count ? v : INVALID_UINT16);
+      b[2 + 2 * j] = (uint8_t)((i + j < count ? v : INVALID_UINT16) >> 8);
+    }
+    prv_define(enc, LOCAL_HRV, MESG_HRV, FIELDS(s_hrv));
+    prv_out(enc, b, sizeof(b));
+  }
 }
 
 static uint32_t prv_pos(const SportJournalScan *scan, bool first, bool lat) {
@@ -360,6 +491,11 @@ void sport_fit_add(SportFitEncoder *enc, const SportJournalRecord *rec) {
         }
         prv_timer(enc, rec->time_s, true);
         prv_record(enc, rec);
+      }
+      break;
+    case SportJournalType_Rr:
+      if (enc->started) {
+        prv_hrv(enc, &rec->rr);
       }
       break;
     case SportJournalType_Event:

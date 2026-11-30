@@ -283,3 +283,270 @@ void test_sport_fit__bike_restarted(void) {
   prv_encode(SportJournalSport_Bike, START_UTC, "sport_fit_bike.fit");
   prv_check_framing();
 }
+
+// A minimal FIT reader for the checks below: each data message's global number, its fields by
+// number, the developer fields by number, as little-endian values.
+typedef struct FitMsg {
+  uint16_t global;
+  uint8_t num_fields;
+  uint8_t field_num[32];
+  uint8_t field_size[32];
+  uint32_t field_val[32];
+  const uint8_t *field_ptr[32];
+  uint8_t num_dev;
+  uint8_t dev_num[4];
+  uint8_t dev_index[4];
+  uint32_t dev_val[4];
+} FitMsg;
+
+typedef struct FitDef {
+  bool valid;
+  uint16_t global;
+  uint8_t n;
+  uint8_t num[32];
+  uint8_t size[32];
+  uint8_t ndev;
+  uint8_t dev_num[4];
+  uint8_t dev_size[4];
+  uint8_t dev_index[4];
+} FitDef;
+
+typedef void (*FitMsgFn)(const FitMsg *msg, void *ctx);
+
+static uint32_t prv_le(const uint8_t *p, size_t n) {
+  uint32_t v = 0;
+  for (size_t i = 0; i < n && i < 4; i++) {
+    v |= (uint32_t)p[i] << (8 * i);
+  }
+  return v;
+}
+
+static void prv_walk(FitMsgFn fn, void *ctx) {
+  FitDef defs[16] = {};
+  size_t pos = SPORT_FIT_HEADER_SIZE;
+
+  while (pos < s_file_len - 2) {
+    const uint8_t hdr = s_file[pos++];
+    cl_assert(!(hdr & 0x80));
+    const uint8_t local = hdr & 0x0f;
+    if (hdr & 0x40) {
+      FitDef *d = &defs[local];
+      *d = (FitDef){.valid = true};
+      d->global = (uint16_t)prv_le(&s_file[pos + 2], 2);
+      d->n = s_file[pos + 4];
+      pos += 5;
+      cl_assert(d->n <= 32);
+      for (size_t i = 0; i < d->n; i++, pos += 3) {
+        d->num[i] = s_file[pos];
+        d->size[i] = s_file[pos + 1];
+      }
+      if (hdr & 0x20) {
+        d->ndev = s_file[pos++];
+        cl_assert(d->ndev <= 4);
+        for (size_t i = 0; i < d->ndev; i++, pos += 3) {
+          d->dev_num[i] = s_file[pos];
+          d->dev_size[i] = s_file[pos + 1];
+          d->dev_index[i] = s_file[pos + 2];
+        }
+      }
+      continue;
+    }
+    const FitDef *d = &defs[local];
+    FitMsg m = {.global = d->global, .num_fields = d->n, .num_dev = d->ndev};
+    cl_assert(d->valid);
+    for (size_t i = 0; i < d->n; i++) {
+      m.field_num[i] = d->num[i];
+      m.field_size[i] = d->size[i];
+      m.field_val[i] = prv_le(&s_file[pos], d->size[i]);
+      m.field_ptr[i] = &s_file[pos];
+      pos += d->size[i];
+    }
+    for (size_t i = 0; i < d->ndev; i++) {
+      m.dev_num[i] = d->dev_num[i];
+      m.dev_index[i] = d->dev_index[i];
+      m.dev_val[i] = prv_le(&s_file[pos], d->dev_size[i]);
+      pos += d->dev_size[i];
+    }
+    fn(&m, ctx);
+  }
+  cl_assert_equal_i(pos, s_file_len - 2);
+}
+
+static bool prv_field(const FitMsg *m, uint8_t num, uint32_t *v, const uint8_t **ptr) {
+  for (size_t i = 0; i < m->num_fields; i++) {
+    if (m->field_num[i] == num) {
+      if (v) {
+        *v = m->field_val[i];
+      }
+      if (ptr) {
+        *ptr = m->field_ptr[i];
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+typedef struct HrCheck {
+  int dev_ids;
+  int descriptions;
+  char names[2][17];
+  int records;
+  int records_with_both_dev_fields;
+  int strap_shown;
+  int wrist_shown;
+  int hrv_values;
+  uint32_t hrv_first[3];
+  bool dev_before_records;
+} HrCheck;
+
+static void prv_hr_msg(const FitMsg *m, void *ctx) {
+  HrCheck *c = ctx;
+  uint32_t v;
+  const uint8_t *p;
+
+  switch (m->global) {
+    case 207:
+      c->dev_ids++;
+      cl_assert(prv_field(m, 3, &v, NULL));
+      cl_assert_equal_i(v, 0);
+      cl_assert(c->records == 0);
+      break;
+    case 206: {
+      uint32_t num;
+      cl_assert(prv_field(m, 1, &num, NULL));
+      cl_assert(num < 2);
+      cl_assert(prv_field(m, 2, &v, NULL));
+      cl_assert_equal_i(v, 0x02);
+      cl_assert(prv_field(m, 3, NULL, &p));
+      memcpy(c->names[num], p, 16);
+      cl_assert(prv_field(m, 8, NULL, &p));
+      cl_assert_equal_s((const char *)p, "bpm");
+      cl_assert(prv_field(m, 14, &v, NULL));
+      cl_assert_equal_i(v, 20);
+      // Not the native heart rate, which some tools would then replace
+      cl_assert(!prv_field(m, 15, NULL, NULL));
+      c->descriptions++;
+      c->dev_before_records = c->records == 0;
+      break;
+    }
+    case 20: {
+      uint32_t hr;
+      c->records++;
+      cl_assert(prv_field(m, 3, &hr, NULL));
+      cl_assert_equal_i(m->num_dev, 2);
+      cl_assert_equal_i(m->dev_num[0], 0);
+      cl_assert_equal_i(m->dev_num[1], 1);
+      const uint32_t wrist = m->dev_val[0];
+      const uint32_t strap = m->dev_val[1];
+      if (wrist != 0xff && strap != 0xff) {
+        c->records_with_both_dev_fields++;
+      }
+      if (strap != 0xff) {
+        cl_assert_equal_i(hr, strap);
+        c->strap_shown++;
+      } else {
+        cl_assert_equal_i(hr, wrist);
+        c->wrist_shown++;
+      }
+      break;
+    }
+    case 78:
+      cl_assert(prv_field(m, 0, NULL, &p));
+      for (size_t i = 0; i < 5; i++) {
+        const uint32_t ms = prv_le(&p[2 * i], 2);
+        if (ms != 0xffff) {
+          if (c->hrv_values < 3) {
+            c->hrv_first[c->hrv_values] = ms;
+          }
+          c->hrv_values++;
+        }
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+static void prv_hr_sample(uint32_t t, uint32_t dist, uint8_t wrist, uint8_t strap) {
+  SportJournalRecord rec = {.type = SportJournalType_Sample, .time_s = t};
+
+  rec.flags = SportJournalSampleFlag_Running | SportJournalSampleFlag_Fix;
+  rec.sample.distance_cm = dist;
+  rec.sample.speed_cm_s = 300;
+  rec.sample.lat_e7 = ORIGIN_LAT_E7 + (int32_t)t * 270;
+  rec.sample.lon_e7 = ORIGIN_LON_E7;
+  rec.wrist_hr = wrist;
+  rec.strap_hr = strap;
+  if (strap || wrist) {
+    rec.flags |= SportJournalSampleFlag_Hr;
+    rec.sample.hr_bpm = strap ? strap : wrist;
+  }
+  prv_add(rec);
+}
+
+static void prv_rr(uint32_t t, uint8_t count, uint16_t first) {
+  SportJournalRecord rec = {.type = SportJournalType_Rr, .time_s = t};
+
+  rec.rr.count = count;
+  for (size_t i = 0; i < count; i++) {
+    rec.rr.rr[i] = (uint16_t)(first + i);
+  }
+  prv_add(rec);
+}
+
+// Both heart rates: the strap's shown while it has contact, the wrist's from 40 s to 60 s while it
+// does not, and none of either for a second; the RR intervals in hrv messages.
+void test_sport_fit__two_heart_rates_and_rr(void) {
+  HrCheck c = {};
+  uint32_t dist = 0;
+
+  prv_event(SportJournalEvent_Start, 0);
+  for (uint32_t t = 1; t <= 120; t++) {
+    dist += 300;
+    const uint8_t wrist = t == 90 ? 0 : (uint8_t)(140 + t % 4);
+    const uint8_t strap = (t >= 40 && t < 60) || t == 90 ? 0 : (uint8_t)(143 + t % 3);
+    prv_hr_sample(t, dist, wrist, strap);
+    if (t % 4 == 0 && strap) {
+      // 1024 is a second; 7 intervals: an hrv message of 5, one of 2
+      prv_rr(t, 7, 430);
+    }
+  }
+  prv_stats(SportJournalEvent_Stop, 0, 1, 120, 120, 120 * 300);
+
+  prv_encode(SportJournalSport_Run, START_UTC, "sport_fit_hr.fit");
+  prv_check_framing();
+  prv_walk(prv_hr_msg, &c);
+
+  cl_assert_equal_i(c.dev_ids, 1);
+  cl_assert_equal_i(c.descriptions, 2);
+  cl_assert(c.dev_before_records);
+  cl_assert_equal_s(c.names[0], "wrist_hr");
+  cl_assert_equal_s(c.names[1], "strap_hr");
+  cl_assert_equal_i(c.records, 120);
+  cl_assert_equal_i(c.records_with_both_dev_fields, 99);
+  cl_assert_equal_i(c.strap_shown, 99);
+  cl_assert_equal_i(c.wrist_shown, 21);
+  // 25 RR records of 7, in ms: 430/1024 s is 420 ms
+  cl_assert_equal_i(c.hrv_values, 25 * 7);
+  cl_assert_equal_i(c.hrv_first[0], 420);
+  cl_assert_equal_i(c.hrv_first[1], 421);
+}
+
+// A file without either heart rate keeps its developer fields, invalid.
+void test_sport_fit__developer_fields_without_heart_rate(void) {
+  HrCheck c = {};
+
+  prv_event(SportJournalEvent_Start, 0);
+  for (uint32_t t = 1; t <= 10; t++) {
+    prv_sample(t, SportJournalSampleFlag_Running, t * 300, true, 0);
+  }
+  prv_encode(SportJournalSport_Run, START_UTC, "sport_fit_nohr.fit");
+  prv_check_framing();
+  prv_walk(prv_hr_msg, &c);
+  cl_assert_equal_i(c.descriptions, 2);
+  cl_assert_equal_i(c.records, 10);
+  cl_assert_equal_i(c.records_with_both_dev_fields, 0);
+  cl_assert_equal_i(c.wrist_shown, 10);
+  cl_assert_equal_i(c.hrv_values, 0);
+}
