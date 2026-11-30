@@ -1,8 +1,9 @@
 /* SPDX-FileCopyrightText: 2026 The unapebble authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-// Maps: what the watch has stored for the Sport apps' map screen, the map and the route, their
-// room, and the Load maps screen, which lets a browser send new ones over Bluetooth or USB while it
+// Maps: what the watch has stored for the Sport apps' map screen, the map and the route, the
+// satellite data that speeds up the GNSS's first fix and how long it holds, their room, and the
+// Load maps screen, which lets a browser send new ones over Bluetooth or USB while it
 // is open (pebble/services/maps).
 
 #include <inttypes.h>
@@ -31,6 +32,7 @@
 enum {
   ROW_MAP,
   ROW_ROUTE,
+  ROW_EPO,
   ROW_STORAGE,
   ROW_LOAD,
   ROW_DELETE_MAP,
@@ -79,7 +81,22 @@ static void prv_text_init(TextLayer *t, GRect frame, const char *font) {
 }
 
 static const char *prv_kind_name(MapsKind kind) {
-  return kind == MapsKind_Route ? "route" : "map";
+  return kind == MapsKind_Route ? "route" : kind == MapsKind_Epo ? "satellite data" : "map";
+}
+
+// How long the satellite data holds from now: "5 days left", "Expired"
+static void prv_epo_left(char *buf, size_t len, const struct maps_file_summary *f) {
+  const int64_t left = f->end_utc - (int64_t)pbl_realtime();
+
+  if (f->size == 0U) {
+    snprintf(buf, len, "None");
+  } else if (left <= 0) {
+    snprintf(buf, len, "Expired");
+  } else if (left < 86400) {
+    snprintf(buf, len, "%d hours left", (int)(left / 3600));
+  } else {
+    snprintf(buf, len, "%d day%s left", (int)(left / 86400), left < 2 * 86400 ? "" : "s");
+  }
 }
 
 // Tenths of a kilometre spanned by a difference of 1e-7 degrees, at a latitude's cosine
@@ -110,12 +127,21 @@ static void prv_info_unload(Window *window) {
 }
 
 static void prv_show_info(MapsKind kind) {
-  const struct maps_file_summary *f = kind == MapsKind_Map ? &s_app->sum.map : &s_app->sum.route;
+  const struct maps_file_summary *f = kind == MapsKind_Map     ? &s_app->sum.map
+                                      : kind == MapsKind_Route ? &s_app->sum.route
+                                                               : &s_app->sum.epo;
 
   if (f->size == 0U) {
     return;
   }
-  if (kind == MapsKind_Map) {
+  if (kind == MapsKind_Epo) {
+    char left[24];
+
+    prv_epo_left(left, sizeof(left), f);
+    snprintf(s_app->info_buf, sizeof(s_app->info_buf),
+             "%s\n%" PRIu32 " KB, %" PRIu32 " days\n%s\n\nPredicted orbits for the GPS's first fix",
+             f->name, f->size / 1024U, f->count / 4U, left);
+  } else if (kind == MapsKind_Map) {
     const int32_t mid_lat = (f->min_lat_e7 + f->max_lat_e7) / 2;
     const int32_t angle = (int32_t)((int64_t)mid_lat * TRIG_MAX_ANGLE / 3600000000LL);
     const uint32_t w = prv_span_dm(f->max_lon_e7 - f->min_lon_e7, cos_lookup(angle));
@@ -252,6 +278,10 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, voi
         snprintf(sub, sizeof(sub), "None");
       }
       break;
+    case ROW_EPO:
+      snprintf(title, sizeof(title), "Satellite data");
+      prv_epo_left(sub, sizeof(sub), &s->epo);
+      break;
     case ROW_STORAGE:
       snprintf(title, sizeof(title), "Storage");
       snprintf(sub, sizeof(sub), "%" PRIu32 " KB used, %" PRIu32 " KB free", s->used / 1024U,
@@ -295,6 +325,9 @@ static void prv_menu_select(MenuLayer *menu, MenuIndex *index, void *context) {
       break;
     case ROW_ROUTE:
       prv_show_info(MapsKind_Route);
+      break;
+    case ROW_EPO:
+      prv_show_info(MapsKind_Epo);
       break;
     case ROW_LOAD:
       prv_show_load();
