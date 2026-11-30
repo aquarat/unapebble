@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+
+pbl_clar_test(test_ppg_common
+  SOURCES
+    lib/ppg/common.c
+  INCLUDES
+    lib/ppg
+)

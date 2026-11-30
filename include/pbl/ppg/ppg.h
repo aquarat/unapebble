@@ -64,6 +64,16 @@ typedef struct {
   bool motion;
 } PPGHeartRateResult;
 
+/** @cond INTERNAL_HIDDEN */
+typedef struct {
+  float b0, b1, b2, a1, a2;
+} PPGBiquad;
+
+typedef struct {
+  float z1, z2;
+} PPGBiquadState;
+/** @endcond */
+
 /** @brief Heart rate estimator state. Opaque: use the functions. */
 typedef struct {
   /** @cond INTERNAL_HIDDEN */
