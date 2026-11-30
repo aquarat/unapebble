@@ -205,6 +205,13 @@ static void prv_accel_subscribe(void) {
                                       HRM_MANAGER_ACCEL_MANAGER_SAMPLES_PER_UPDATE);
 }
 
+#if defined(CONFIG_SHELL) && defined(CONFIG_HRM)
+// Set from the shell (`hrm plugged allow`) to run the sensor on a watch plugged in for development
+static bool s_allow_while_plugged;
+#else
+#define s_allow_while_plugged false
+#endif
+
 PBL_T_STATIC bool prv_can_turn_sensor_on(void) {
 #ifdef CONFIG_RECOVERY_FW
   return true;
@@ -212,7 +219,8 @@ PBL_T_STATIC bool prv_can_turn_sensor_on(void) {
 
   // Keep this in sync with prv_prefs_allowed_features(): a pref that can allow a feature there has
   // to be able to turn the sensor on here, or that feature's reader silently never runs.
-  return s_manager_state.enabled_run_level && s_manager_state.enabled_charging_state &&
+  return s_manager_state.enabled_run_level &&
+         (s_manager_state.enabled_charging_state || s_allow_while_plugged) &&
          (activity_prefs_heart_rate_is_enabled() || activity_prefs_spo2_is_enabled());
 }
 
@@ -1101,6 +1109,7 @@ void hrm_manager_process_cleanup(PebbleTask task, AppInstallId app_id) {
 
 #if defined(CONFIG_SHELL) && defined(CONFIG_HRM)
 #include <errno.h>
+#include <string.h>
 
 #include <pbl/shell/shell.h>
 
@@ -1170,8 +1179,20 @@ static int prv_cmd_spo2_read(const struct pbl_shell *sh, size_t argc, char **arg
 #endif
 }
 
+static int prv_cmd_plugged(const struct pbl_shell *sh, size_t argc, char **argv) {
+  if (argc > 1) {
+    s_allow_while_plugged = (strcmp(argv[1], "allow") == 0);
+    pbl_sys_work_call(prv_update_hrm_enable_system_cb, nullptr);
+  }
+  pbl_shell_print(sh, "While plugged in the sensor is %s",
+                  s_allow_while_plugged ? "allowed (until restart)" : "off");
+  return 0;
+}
+
 static const struct pbl_shell_cmd sub_hrm[] = {
   PBL_SHELL_CMD(read, nullptr, "Read the heart rate", prv_cmd_hrm_read),
+  PBL_SHELL_CMD(plugged, nullptr, "allow/block: run the sensor while plugged in, for development",
+                prv_cmd_plugged),
   PBL_SHELL_CMD(spo2, nullptr, "Read the SpO2 level", prv_cmd_spo2_read),
   PBL_SHELL_SUBCMD_SET_END,
 };
