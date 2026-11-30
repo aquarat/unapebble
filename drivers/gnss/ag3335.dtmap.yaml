@@ -8,3 +8,5 @@ define: PBL_GNSS_AG3335_DEFINE
 args:
   - parent: uart
   - gpio: enable
+  - gpio: wake
+    default: PBL_GPIO(nullptr, 0, 0)

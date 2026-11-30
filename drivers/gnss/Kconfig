@@ -41,6 +41,19 @@ config GNSS_AG3335_SLEEP
       Unlock the sleep of the receiver's own system (PAIR382,0) once it
       is set up. UNA's firmware keeps it locked on L1 alone.
 
+config GNSS_AG3335_BACKUP_HOURS
+    int "Hours in the backup mode after a stop"
+    default 6
+    range 0 168
+    depends on GNSS_AG3335
+    help
+      With a wake line (wake-gpios, the receiver's RTC_EINT), a stop
+      puts the receiver in its backup (RTC) mode (PAIR650,0) with its
+      power left on, keeping its clock, orbits and last position for a
+      hot or warm start; the next start wakes it with a pulse on that
+      line. After this many hours its power is cut. 0 always cuts it,
+      as UNA's firmware does.
+
 config GNSS_SIM
     bool "Simulator"
     depends on SOC_QEMU_PEBBLE || SOC_POSIX

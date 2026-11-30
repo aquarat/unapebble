@@ -265,10 +265,12 @@
 	dma-names = "rx";
 	status = "okay";
 
-	// The Airoha AG3335M on the link2 module, powered by GNSS_EN; there is no reset or wake line
+	// The Airoha AG3335M on the link2 module, powered by GNSS_EN; PC3 is its RTC_EINT, which
+	// wakes it from its backup (RTC) mode, pulled down on the GPS board
 	gnss: gnss {
 		compatible = "airoha,ag3335m";
 		enable-gpios = <&gpiog 5 GPIO_ACTIVE_HIGH>;
+		wake-gpios = <&gpioc 3 GPIO_ACTIVE_HIGH>;
 	};
 };
 

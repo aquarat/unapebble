@@ -43,6 +43,18 @@ PBL_LOG_MODULE_DEFINE(gnss_ag3335, CONFIG_DRIVER_GNSS_LOG_LEVEL);
 // A query's answer comes within this of its acknowledgement
 #define REPLY_WAIT_MS 200U
 
+/*
+ * The backup mode (RTC mode): PAIR650,0 turns everything off but the receiver's clock and the RAM
+ * it keeps, with its power on, and it answers nothing until a pulse on its RTC_EINT wakes it
+ * (Airoha's AG3335 modules, Seeed's and Meshtastic's drivers). Its sleep unlocked first, as theirs
+ * do. On success it may send nothing back: the line quiet this long says it went.
+ */
+#ifndef CONFIG_GNSS_AG3335_BACKUP_HOURS
+#define CONFIG_GNSS_AG3335_BACKUP_HOURS 0
+#endif
+#define BACKUP_QUIET_MS 1500U
+#define WAKE_PULSE_MS   3U
+
 #define PAIR_ACK_PROCESSING 1
 
 // The high priority queue, as the shell's commands run on the system work queue and wait for the
@@ -56,6 +68,8 @@ enum state {
   STATE_CONFIG,
   STATE_TRACKING,
   STATE_FAILED,
+  STATE_STOPPING,
+  STATE_BACKUP,
 };
 
 static const char *const s_state_names[] = {
@@ -65,6 +79,8 @@ static const char *const s_state_names[] = {
   [STATE_CONFIG] = "configuring",
   [STATE_TRACKING] = "tracking",
   [STATE_FAILED] = "no answer",
+  [STATE_STOPPING] = "going to backup",
+  [STATE_BACKUP] = "backup",
 };
 
 #define MAX_STEPS 10U
@@ -89,6 +105,7 @@ struct pbl_gnss_ag3335_data {
   struct pbl_work rx_work;
   struct pbl_delayed_work quiet_work;
   struct pbl_delayed_work timeout_work;
+  struct pbl_delayed_work backup_work;
   const struct pbl_gnss *gnss;
 
   char line[NMEA_MAX_LEN + 1];
@@ -110,6 +127,13 @@ struct pbl_gnss_ag3335_data {
   uint32_t epoch_count;
   uint64_t start_ms;
   uint64_t off_ms;
+
+  // Woken from the backup mode, not powered up; going there, PAIR382 or PAIR650 sent, and the
+  // bytes received then; started meanwhile
+  bool waking;
+  bool backup_sent;
+  uint32_t backup_rx;
+  bool restart;
 
   struct nmea_epoch epoch;
   struct nmea_epoch done;
@@ -189,15 +213,19 @@ static void prv_rx(const struct pbl_uart *uart, uint8_t c, void *arg) {
   }
 }
 
-static void prv_power_off(const struct pbl_gnss_ag3335 *ag) {
+static bool prv_has_backup(const struct pbl_gnss_ag3335 *ag) {
+  return CONFIG_GNSS_AG3335_BACKUP_HOURS > 0 && ag->wake.port != nullptr;
+}
+
+// Nothing more from it or to it; the UART's pins asleep
+static void prv_quiesce(const struct pbl_gnss_ag3335 *ag) {
   struct pbl_gnss_ag3335_data *d = ag->data;
 
   (void)pbl_uart_rx_disable(ag->uart);
-  (void)pbl_gpio_set(&ag->enable, false);
   (void)pbl_delayed_work_cancel(&d->timeout_work);
   (void)pbl_delayed_work_cancel(&d->quiet_work);
-  d->off_ms = pbl_uptime_ms();
   d->waiting[0] = '\0';
+  d->waking = false;
   d->aid_waiting = false;
   d->aid_time = false;
   d->aid_pos = false;
@@ -205,13 +233,24 @@ static void prv_power_off(const struct pbl_gnss_ag3335 *ag) {
   d->orbit_next = 0U;
 }
 
+static void prv_power_off(const struct pbl_gnss_ag3335 *ag) {
+  struct pbl_gnss_ag3335_data *d = ag->data;
+
+  prv_quiesce(ag);
+  (void)pbl_delayed_work_cancel(&d->backup_work);
+  (void)pbl_gpio_set(&ag->enable, false);
+  d->off_ms = pbl_uptime_ms();
+}
+
 static void prv_power_on(const struct pbl_gnss_ag3335 *ag) {
   struct pbl_gnss_ag3335_data *d = ag->data;
+  const bool wake = d->state == STATE_BACKUP;
   uint64_t off_for = pbl_uptime_ms() - d->off_ms;
 
-  if (off_for < OFF_MIN_MS) {
+  if (!wake && off_for < OFF_MIN_MS) {
     pbl_sleep_ms((uint32_t)(OFF_MIN_MS - off_for));
   }
+  (void)pbl_delayed_work_cancel(&d->backup_work);
 
   pbl_irq_lock();
   d->head = 0U;
@@ -221,10 +260,19 @@ static void prv_power_on(const struct pbl_gnss_ag3335 *ag) {
   d->line_skip = false;
   nmea_epoch_init(&d->epoch);
 
-  // Powered first, so that the UART's lines do not feed it while it is not
-  (void)pbl_gpio_set(&ag->enable, true);
-  (void)pbl_uart_rx_enable(ag->uart, prv_rx, d);
+  // Powered first, so that the UART's lines do not feed it while it is not; or woken, powered
+  if (wake) {
+    (void)pbl_uart_rx_enable(ag->uart, prv_rx, d);
+    (void)pbl_gpio_set(&ag->wake, true);
+    pbl_sleep_ms(WAKE_PULSE_MS);
+    (void)pbl_gpio_set(&ag->wake, false);
+    PBL_LOG_DBG("waking the receiver");
+  } else {
+    (void)pbl_gpio_set(&ag->enable, true);
+    (void)pbl_uart_rx_enable(ag->uart, prv_rx, d);
+  }
 
+  d->waking = wake;
   d->state = STATE_BOOT;
   (void)pbl_delayed_work_reschedule(WORKQ, &d->timeout_work, PBL_MSEC(BOOT_TIMEOUT_MS));
 }
@@ -336,6 +384,54 @@ static void prv_next_step(const struct pbl_gnss_ag3335 *ag) {
   prv_command(ag, step);
 }
 
+// In the backup mode, or powered off when it would not go; then started again if asked meanwhile
+static void prv_stopped(const struct pbl_gnss_ag3335 *ag, bool backup) {
+  struct pbl_gnss_ag3335_data *d = ag->data;
+
+  if (backup) {
+    prv_quiesce(ag);
+    d->state = STATE_BACKUP;
+    (void)pbl_delayed_work_reschedule(WORKQ, &d->backup_work,
+                                      PBL_SEC(CONFIG_GNSS_AG3335_BACKUP_HOURS * 3600U));
+    PBL_LOG_DBG("receiver in its backup mode");
+  } else {
+    PBL_LOG_WRN("the receiver did not go to its backup mode: powered off");
+    prv_power_off(ag);
+    d->state = STATE_OFF;
+  }
+
+  if (d->restart) {
+    d->restart = false;
+    d->boot_attempts = 0U;
+    prv_power_on(ag);
+  }
+}
+
+// PAIR650,0, again while the receiver still talks
+static void prv_send_backup(const struct pbl_gnss_ag3335 *ag) {
+  struct pbl_gnss_ag3335_data *d = ag->data;
+
+  d->backup_sent = true;
+  d->backup_rx = d->rx_bytes;
+  d->sends++;
+  (void)snprintf(d->waiting, sizeof(d->waiting), "650");
+  prv_send(ag, "PAIR650,0");
+  (void)pbl_delayed_work_reschedule(WORKQ, &d->timeout_work, PBL_MSEC(BACKUP_QUIET_MS));
+}
+
+static void prv_backup_fn(struct pbl_work *work) {
+  struct pbl_gnss_ag3335_data *d = &pbl_gnss_ag3335_data;
+  const struct pbl_gnss *gnss = d->gnss;
+
+  pbl_gnss_lock(gnss);
+  if (d->state == STATE_BACKUP) {
+    prv_power_off(prv_dev(gnss));
+    d->state = STATE_OFF;
+    PBL_LOG_DBG("receiver powered off after its backup time");
+  }
+  pbl_gnss_unlock(gnss);
+}
+
 static void prv_timeout_fn(struct pbl_work *work) {
   struct pbl_gnss_ag3335_data *d = &pbl_gnss_ag3335_data;
   const struct pbl_gnss *gnss = d->gnss;
@@ -345,6 +441,14 @@ static void prv_timeout_fn(struct pbl_work *work) {
 
   switch (d->state) {
     case STATE_BOOT:
+      if (d->waking) {
+        // Powered up instead, which costs what it kept
+        PBL_LOG_WRN("no answer to the wake-up, powering the receiver again");
+        prv_power_off(ag);
+        d->state = STATE_RETRY;
+        (void)pbl_delayed_work_reschedule(WORKQ, &d->timeout_work, PBL_MSEC(OFF_MIN_MS));
+        break;
+      }
       prv_power_off(ag);
       if (++d->boot_attempts < BOOT_ATTEMPTS) {
         PBL_LOG_WRN("no answer from the receiver, powering it again");
@@ -381,6 +485,23 @@ static void prv_timeout_fn(struct pbl_work *work) {
         prv_aid_next(ag);
       }
       break;
+    case STATE_STOPPING:
+      if (!d->backup_sent) {
+        // PAIR382,0 unanswered: on to the backup mode anyway
+        if (d->sends < SENDS) {
+          prv_transmit(ag);
+        } else {
+          d->sends = 0U;
+          prv_send_backup(ag);
+        }
+      } else if (d->rx_bytes == d->backup_rx) {
+        prv_stopped(ag, true);
+      } else if (d->sends < SENDS) {
+        prv_send_backup(ag);
+      } else {
+        prv_stopped(ag, false);
+      }
+      break;
     default:
       break;
   }
@@ -390,6 +511,10 @@ static void prv_timeout_fn(struct pbl_work *work) {
 
 static void prv_report(const struct pbl_gnss_ag3335 *ag, struct nmea_epoch *ep) {
   struct pbl_gnss_ag3335_data *d = ag->data;
+
+  if (d->state == STATE_STOPPING) {
+    return;
+  }
 
   d->sats_tracked = (uint8_t)PBL_MIN(nmea_sky_tracked(&ep->sky), UINT8_MAX);
   d->best_cn0 = ep->sky.best_cn0;
@@ -474,6 +599,18 @@ static void prv_pair(const struct pbl_gnss_ag3335 *ag, char **f, int n) {
     return;
   }
 
+  if (d->state == STATE_STOPPING) {
+    if (!d->backup_sent) {
+      d->sends = 0U;
+      prv_send_backup(ag);
+    } else if (result != 0U) {
+      // Refused: it answers only then
+      PBL_LOG_WRN("PAIR650: result %" PRIu32, result);
+      prv_stopped(ag, false);
+    }
+    return;
+  }
+
   if (d->aid_waiting) {
     (void)pbl_delayed_work_cancel(&d->timeout_work);
     if (result != 0U) {
@@ -508,6 +645,14 @@ static void prv_line(const struct pbl_gnss_ag3335 *ag, char *line) {
 
   if (strncmp(line, "$PAIR", 5U) == 0) {
     PBL_LOG_DBG("< %s", line);
+  }
+
+  // Woken from the backup mode, it may not say its GNSS subsystem is on: anything it says will do
+  if (d->state == STATE_BOOT && d->waking) {
+    PBL_LOG_DBG("receiver awake");
+    d->waking = false;
+    d->state = STATE_CONFIG;
+    prv_next_step(ag);
   }
 
   n = nmea_split(line, fields, PBL_ARRAY_SIZE(fields));
@@ -613,11 +758,18 @@ static int prv_init(const struct pbl_gnss *gnss) {
   pbl_work_init(&d->rx_work, prv_rx_fn);
   pbl_delayed_work_init(&d->quiet_work, prv_quiet_fn);
   pbl_delayed_work_init(&d->timeout_work, prv_timeout_fn);
+  pbl_delayed_work_init(&d->backup_work, prv_backup_fn);
   pbl_sem_init(&d->user_done, 0U, 1U);
 
   ret = pbl_device_init(&ag->enable.port->dev);
   if (ret == 0) {
     ret = pbl_gpio_configure(&ag->enable, PBL_GPIO_OUTPUT_INACTIVE);
+  }
+  if (ret == 0 && ag->wake.port != nullptr) {
+    ret = pbl_device_init(&ag->wake.port->dev);
+    if (ret == 0) {
+      ret = pbl_gpio_configure(&ag->wake, PBL_GPIO_OUTPUT_INACTIVE);
+    }
   }
   if (ret != 0) {
     return ret;
@@ -636,7 +788,8 @@ static int prv_init(const struct pbl_gnss *gnss) {
 static int prv_start(const struct pbl_gnss *gnss, uint32_t interval_ms) {
   const struct pbl_gnss_ag3335 *ag = prv_dev(gnss);
   struct pbl_gnss_ag3335_data *d = ag->data;
-  bool running = d->state != STATE_OFF && d->state != STATE_FAILED;
+  bool running = d->state != STATE_OFF && d->state != STATE_FAILED && d->state != STATE_BACKUP &&
+                 d->state != STATE_STOPPING;
 
   d->every = interval_ms > 1000U ? (interval_ms + 500U) / 1000U : 1U;
   d->epoch_count = 0U;
@@ -658,6 +811,11 @@ static int prv_start(const struct pbl_gnss *gnss, uint32_t interval_ms) {
   d->sats_tracked = 0U;
   d->best_cn0 = 0U;
   prv_plan(d);
+  if (d->state == STATE_STOPPING) {
+    // Once it is in its backup mode
+    d->restart = true;
+    return 0;
+  }
   prv_power_on(ag);
 
   return 0;
@@ -667,8 +825,25 @@ static int prv_stop(const struct pbl_gnss *gnss) {
   const struct pbl_gnss_ag3335 *ag = prv_dev(gnss);
   struct pbl_gnss_ag3335_data *d = ag->data;
 
-  prv_power_off(ag);
-  d->state = STATE_OFF;
+  d->restart = false;
+  if (d->state == STATE_STOPPING || d->state == STATE_BACKUP) {
+    return 0;
+  }
+  if (prv_has_backup(ag) && d->state == STATE_TRACKING) {
+    // Its sleep unlocked, then the backup mode, with what it knows kept
+    (void)pbl_delayed_work_cancel(&d->timeout_work);
+    d->aid_waiting = false;
+    d->aid_time = false;
+    d->aid_pos = false;
+    d->orbit_count = 0U;
+    d->orbit_next = 0U;
+    d->state = STATE_STOPPING;
+    d->backup_sent = false;
+    prv_command(ag, "PAIR382,0");
+  } else {
+    prv_power_off(ag);
+    d->state = STATE_OFF;
+  }
   if (d->user_waiting) {
     d->user_waiting = false;
     d->user_result = -ENODEV;
