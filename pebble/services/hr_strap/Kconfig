@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+
+config SERVICE_HR_STRAP
+    bool "Bluetooth heart rate straps"
+    depends on NIMBLE && NIMBLE_BLE_ROLE_CENTRAL && NIMBLE_BLE_ROLE_OBSERVER
+    help
+      Heart rate straps over Bluetooth, the standard Heart Rate
+      Service, with the watch as their central while it stays the
+      phone's peripheral: paired once from a scan and remembered,
+      connected to while a task (the Sport apps) wants a heart rate.
+      Needs room for two connections (NIMBLE_BLE_MAX_CONNECTIONS).
+
+if SERVICE_HR_STRAP
+
+config SERVICE_HR_STRAP_SHELL
+    bool "Shell commands"
+    default y
+    depends on SHELL
+    help
+      The hrstrap shell command: scan for straps, list, remember and
+      forget them, show the reading, and report a made-up reading for
+      tests without a strap.
+
+module = SERVICE_HR_STRAP
+module-str = Heart rate straps
+source "subsys/logging/Kconfig.template.log_level"
+
+endif
