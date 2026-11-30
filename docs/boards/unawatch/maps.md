@@ -13,9 +13,10 @@ Bluetooth or USB. The file formats and the protocol are in
 
 ## The map screen
 
-During a workout, **Up** and **Down** go through the data screens and then
-the map, the last of them (5/5 on Run). The map is north up and centred on
-you:
+During a workout, **Up** and **Down** go through the data screens and the
+map, the last of them as it comes (5/5 on Run); the menu's **Data screens**
+moves it or switches it off ({doc}`workouts`). The map is north up and
+centred on you:
 
 - your track so far, in the sport's colour, a dot where you are;
 - the route, in magenta, with the distance to go along it at the top;
@@ -24,9 +25,20 @@ you:
   has them;
 - a scale bar, and the map's credits at the bottom.
 
-**Hold Up** to zoom in, **hold Down** to zoom out: 1, 2, 4, 8, 16, 32 or 64 m
-a pixel, 4 at first. From 16 m a pixel the overview is drawn, with the main
-roads only. Select pauses and Back closes a lap there as on every screen.
+To zoom, **hold Up** for the menu and select **Zoom the map**: the map
+shows, the top says **ZOOM** and the scale, and **Up** zooms in and **Down**
+out, through 1, 2, 4, 8, 16, 32 or 64 m a pixel, until **Back**. The scale
+is kept for the next workout of the sport; 4 m a pixel at first. From 16 m a
+pixel the overview is drawn, with the main roads only. Select pauses there as
+on every screen; Back closes a lap once the zoom is done.
+
+```{thumbnail} images/workout-menu-active.webp
+:title: Zoom the map, in the menu during a workout.
+```
+
+```{thumbnail} images/maps-zoom.webp
+:title: Zooming (the track alone, QEMU; the emulator shows miles).
+```
 
 ```{thumbnail} images/maps-overview.webp
 :title: Zoomed out to 8 m a pixel, the whole loop in view.
@@ -47,6 +59,10 @@ With a route loaded, the top of the map says how far there is to go along it.
 More than 50 m from the route for 5 seconds, the watch buzzes three times and
 says **OFF COURSE** and how far; back within 25 m for 3 seconds, it buzzes
 once. A shortcut is picked up once you are back near the route.
+
+The menu (hold Up) has **Route shown** or **Route hidden**, to set the route
+aside without deleting it (no line, no distance to go, no alerts), and
+**Clear the route**, which deletes it from the watch after a second Select.
 
 ```{thumbnail} images/maps-off-course.webp
 :title: Off course.

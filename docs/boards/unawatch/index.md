@@ -618,7 +618,10 @@ which Strava, Garmin Connect, intervals.icu and the like import.
 
 How to record a workout and download it is in {doc}`workouts`, with
 screenshots. In short: Select starts, pauses and saves, Back closes a lap, Up
-and Down change the screen; a workout cut short by a restart is kept, and
+and Down change the screen, held Up opens the menu (the data screens and their
+fields, the strap, auto-pause, auto-lap, the map's zoom and the route, kept
+per sport in `/sportcfg.<sport>`; decisions 261130-172939-01 to -07); a
+workout cut short by a restart is kept, and
 offered for resuming within 30 minutes. Plugged into a computer, the watch
 shows a read-only USB drive of the saved workouts as FIT files, computed as
 the computer reads it (`pebble/services/usb_drive`, `lib/vfat`, decision
@@ -704,9 +707,10 @@ retention above.
 
 ## Maps and routes
 
-The Sport apps' last screen is a map: the breadcrumb of the track so far, a
-planned route with the distance to go and an off-course alert, and an
-OpenStreetMap map under them, north up, zoomed with held Up and Down
+The Sport apps' last screen, unless moved or switched off from the menu, is a
+map: the breadcrumb of the track so far, a planned route with the distance to
+go and an off-course alert, and an OpenStreetMap map under them, north up,
+zoomed in a zoom mode opened from the menu (decision 261130-172939-03)
 (`pebble/apps/system/sport/nav.c` and the files beside it, decisions from
 261130-143000-01). The map and the route are files of our own formats
 ({doc}`maps-format`) in the filesystem, at most 4 MiB for the map

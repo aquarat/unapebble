@@ -17,7 +17,7 @@ strap and of the watch's own sensor, both at once.
 | --- | --- |
 | Top right | **Select**: start, pause, choose |
 | Bottom right | **Back**: a lap during a workout; leaves a screen |
-| Top left | **Up**: the previous screen of data |
+| Top left | **Up**: the previous screen of data; **held**, the menu |
 | Bottom left | **Down**: the next screen of data |
 
 ## Recording
@@ -43,11 +43,14 @@ strap and of the watch's own sensor, both at once.
    left 10 minutes turns the GPS off to save the battery; Select searches
    again.
 
-3. During the workout, **Up** and **Down** show the other screens: timer,
-   distance and pace; average and lap pace and lap time; cadence, elevation
-   and ascent; the clock. The dot at the bottom is green with a fix, red
-   without. **Back** closes a lap; laps also close every kilometre or mile
-   (every 5 on the bike), with a buzz and the lap's time and pace.
+3. During the workout, **Up** and **Down** show the other screens: as they
+   come on Run, timer, distance and pace; average and lap pace and lap time;
+   heart rate, its zone and cadence; elevation, ascent and the clock; then the
+   map. The screens and their fields
+   can be changed from the menu (below). The dot at the bottom is green with a
+   fix, red without. **Back** closes a lap; laps also close every kilometre or
+   mile (every 5 on the bike, and as set in the menu), with a buzz and the
+   lap's time and pace.
 
    ```{thumbnail} images/workout-active.webp
    :title: Timer, distance and pace.
@@ -104,6 +107,59 @@ keeps them through firmware updates.
 With the GPS on, the watch draws about 12 to 13 mA (measured indoors, the GPS
 searching): some 15 hours of recording on a full charge.
 
+## The menu
+
+**Hold Up**, on the ready screen or on any screen during a workout, for the
+menu. The workout carries on recording while it is open; **Back** closes it.
+At the top it shows the time, the battery, the GPS (off, searching with the
+satellites, or the satellites and HDOP of the fix, with a bar of four for its
+quality), the watch's own heart rate and the strap's (its name, and its rate
+or "no contact").
+
+```{thumbnail} images/workout-menu.webp
+:title: The menu on the ready screen (the strap's reading made up with `hrstrap inject`).
+```
+
+Below that:
+
+- **Data screens**: the screens Up and Down go through, in order. Select a
+  screen to change it: **Layout** (1, 2, 3 or 4 fields), each field by its
+  place (Top, Middle, Bottom; Left and Right for the middle of four), **Move
+  up**, **Move down** and **Remove**. A field's metric is picked by its group
+  (Timer, Distance, Pace and speed, Heart rate, Elevation, Other), then from a
+  list with the current one marked. The **Map** is in the list too: switch it
+  off or move it. **Add a screen** adds one at the end, **Reset to defaults**
+  puts the sport's screens back as they came (Select twice). At most 8
+  screens, the map included.
+- **Heart rate strap**: pair one, or forget one (below).
+- **Auto pause**: on or off.
+- **Auto lap**: off, or every 0.5, 1, 2, 5 or 10 km (or miles).
+- **Zoom the map**, during a workout: see {doc}`maps`.
+- With a route loaded, **Route shown** or **hidden** (hidden, it is neither
+  drawn nor followed), and **Clear the route** (Select twice).
+
+```{thumbnail} images/workout-menu-screens.webp
+:title: The data screens of Run.
+```
+
+```{thumbnail} images/workout-menu-screen.webp
+:title: A screen of four fields.
+```
+
+```{thumbnail} images/workout-menu-field.webp
+:title: Picking a field's metric, here from Pace and speed.
+```
+
+```{thumbnail} images/workout-active-four.webp
+:title: Four fields: timer, average pace and pace, heart rate (QEMU; a made-up strap reading).
+```
+
+Changes apply at once, mid-workout too, without touching what is recorded:
+turning auto-pause off while auto-paused carries on at once, and a lap
+already longer than a new auto-lap distance closes at the next second. Each
+sport keeps its own settings, through restarts and firmware updates; a
+damaged settings file is ignored and the sport starts with its defaults.
+
 ## A heart rate strap
 
 Any chest strap with the standard Bluetooth Heart Rate Service works (Polar,
@@ -114,7 +170,8 @@ connection at a time.
 1. Put the strap on: most straps only advertise while worn, with the
    electrodes moist.
 2. Open **Run**, **Walk** or **Bike**: the ready screen says
-   **UP: pair a HR strap**. Press **Up**, then **Pair a strap**. The straps
+   **Hold UP: menu, HR strap**. Hold **Up**, select **Heart rate strap**, then
+   **Pair a strap**. The straps
    heard are listed by name and signal; **Select** the one you wear. Up to
    four are remembered.
 
@@ -143,7 +200,8 @@ watch's own.
 :title: The strap's heart rate in a run (a made-up reading).
 ```
 
-To forget a strap: **Up** on the ready screen, select it, and select it again.
+To forget a strap: hold **Up**, **Heart rate strap**, select the strap, and
+select it again.
 
 Only one workout runs at a time: while the **Workout** app has one, the
 ready screen says **Workout app busy** and does not start; stop it in the
