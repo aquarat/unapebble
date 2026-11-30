@@ -683,14 +683,40 @@ the mirror overwrites anything pushed or merged there (decision
   rolling prerelease `unawatch-latest` and a release per `v*` tag. Forgejo
   runs only `.forgejo/workflows` when it exists, never `.github/workflows`.
 - **GitHub**: `.github/workflows/unawatch.yml` builds the same with the same
-  `docker/setup.sh`, on pushes to main and on pull requests, and publishes
-  GitHub Releases on the tags the mirror pushes, never moving one: the
-  prerelease `unawatch-latest` when Forgejo moves that tag after its build,
-  so both rolling releases are of the same commit, and a release per `v*`
-  tag (decision 261127-144548-02). Upstream's builds of its own boards and
-  its unit tests run there too (decision 261127-144548-01).
+  `docker/setup.sh`, on pushes to any branch and on pull requests, and
+  publishes GitHub Releases on the tags the mirror pushes, never moving one:
+  the prerelease `unawatch-latest` when Forgejo moves that tag after its
+  build, so both rolling releases are of the same commit, and a release per
+  `v*` tag (decision 261127-144548-02). Each run keeps the `.ota` with its
+  `SHA256SUMS` as the artifact `unapebble_unawatch_<version>`, and the
+  release's full set as `..._debug`, for 90 days; its summary links them
+  (decision 261130-171725-01). Upstream's builds of its own boards and its
+  unit tests run there too (decision 261127-144548-01).
+
+### Getting a build
+
+- **The latest main:** the `.ota` of the
+  [`unawatch-latest` release](https://github.com/aquarat/unapebble/releases/tag/unawatch-latest).
+- **A tagged version:** its release.
+- **Any commit, of any branch or pull request:** each run of
+  [UNA Watch firmware](https://github.com/aquarat/unapebble/actions/workflows/unawatch.yml)
+  keeps an artifact `unapebble_unawatch_<version>`, a `.zip` with the
+  `.ota` and its `SHA256SUMS`, for 90 days. Signed in to GitHub, open the
+  run (the branch filter helps): its summary has the commit, version,
+  checksums, install steps and the download link. GitHub asks you to sign in
+  to download an artifact and shows the summary to signed-in viewers only.
+- **Without a GitHub account:** nightly.link, a third-party service, hands
+  out GitHub's own download links.
+  `https://nightly.link/aquarat/unapebble/workflows/unawatch/<branch>` lists
+  the latest successful build of a branch (`main`, for instance), and
+  replacing `github.com` with `nightly.link` in a run's address lists that
+  run's. Since it stands between you and GitHub, check the download: the
+  run's page on GitHub, which needs no sign-in, shows each artifact's
+  `sha256:` digest, which must equal the `.zip`'s `sha256sum`.
 
 ## Installing
+
+Get an `.ota` (see "Getting a build" above, or build one), then:
 
 1. Turn the watch off, then hold the power button (top right) for 4 s as it
    turns on: the bootloader menu appears.

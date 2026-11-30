@@ -29,8 +29,14 @@
 >   uses, published by UNA Watch Ltd. It is not a secret.
 > - **Build:** in Docker, see [`docker/README.md`](docker/README.md).
 > - **Downloads and CI:** the [releases](https://github.com/aquarat/unapebble/releases)
->   have the `.ota` of the latest main (`unawatch-latest`) and of each `v*` tag,
->   built by [GitHub Actions](https://github.com/aquarat/unapebble/actions).
+>   have the `.ota` of the latest main (`unawatch-latest`) and of each `v*` tag.
+>   Every commit of every branch is built too, and kept for 90 days: each run of
+>   [UNA Watch firmware](https://github.com/aquarat/unapebble/actions/workflows/unawatch.yml)
+>   has the `.ota` as an artifact, which GitHub lets you download once signed
+>   in. Without an account, the latest build of a branch is at
+>   `https://nightly.link/aquarat/unapebble/workflows/unawatch/<branch>`
+>   (a third-party service). How to get and install a build:
+>   [the board's documentation](docs/boards/unawatch/index.md#getting-a-build).
 > - **This repository is a read-only mirror.** Development happens in the
 >   maintainer's own repository, which pushes here and overwrites anything
 >   merged on GitHub; an accepted pull request is applied there, its author kept.
