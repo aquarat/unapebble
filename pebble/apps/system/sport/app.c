@@ -63,6 +63,8 @@ typedef struct SportApp {
   bool start_anyway;
   bool had_fix;
   bool workout;
+  //! The Workout app has the one workout there is: no start.
+  bool workout_busy;
   bool saved;
   //! Seconds the ready screen has acquired; the GNSS off after READY_GNSS_TIMEOUT_S.
   uint16_t ready_s;
@@ -285,6 +287,24 @@ static void prv_active_update_proc(Layer *layer, GContext *ctx) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Ready screen: wait for GPS, then start
 
+// Whether the Workout app holds the workout service, which runs one workout at a time.
+static bool prv_workout_app_busy(void) {
+  WorkoutServiceClient client;
+
+  return workout_service_get_current_workout_client(&client) &&
+         client == WorkoutServiceClient_Workout;
+}
+
+// A workout of the Sport apps with none of them running: this app's, left by a crash.
+static void prv_end_orphan_workout(void) {
+  WorkoutServiceClient client;
+
+  if (workout_service_get_current_workout_client(&client) && client == WorkoutServiceClient_Sport) {
+    PBL_LOG_INFO("ending a sport workout left running");
+    workout_service_stop_workout();
+  }
+}
+
 static void prv_ready_update_proc(Layer *layer, GContext *ctx) {
   const GRect bounds = layer_get_bounds_by_value(layer);
   const GRect safe = prv_safe_rect(bounds);
@@ -301,7 +321,13 @@ static void prv_ready_update_proc(Layer *layer, GContext *ctx) {
                      prv_band(safe, cy - 80, cy - 46), GTextOverflowModeFill, GTextAlignmentCenter,
                      NULL);
 
-  if (s_app->resume_offered && s_app->phase == SportPhase_Ready) {
+  if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
+    graphics_context_set_text_color(ctx, GColorWhite);
+    graphics_draw_text(ctx, "Workout app busy", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                       prv_band(safe, cy - 30, cy), GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, NULL);
+    hint = "One workout at a time:\nstop it there first";
+  } else if (s_app->resume_offered && s_app->phase == SportPhase_Ready) {
     graphics_context_set_text_color(ctx, GColorWhite);
     graphics_draw_text(ctx, "Unfinished activity", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                        prv_band(safe, cy - 30, cy), GTextOverflowModeTrailingEllipsis,
@@ -364,12 +390,22 @@ static void prv_push_summary(void);
 static void prv_start_activity(void) {
   const SportProfile *p = s_app->profile;
 
+  // One workout at a time: the Workout app's stays, and this one does not start without it
+  if (prv_workout_app_busy()) {
+    s_app->workout_busy = true;
+    s_app->phase = SportPhase_Ready;
+    vibes_double_pulse();
+    layer_mark_dirty(s_app->ready_layer);
+    return;
+  }
+  prv_end_orphan_workout();
+
   s_app->phase = SportPhase_Active;
   sport_engine_start(&s_app->engine);
 
-  s_app->workout = workout_service_start_workout(p->session_type);
+  s_app->workout = workout_service_start_workout_for(p->session_type, WorkoutServiceClient_Sport);
   if (!s_app->workout) {
-    PBL_LOG_WRN("workout service busy: no heart rate or steps");
+    PBL_LOG_WRN("workout service refused: no heart rate or steps");
   }
   sport_sensors_set_workout(s_app->workout);
   if (!sport_recorder_start((uint8_t)p->type, (uint32_t)pbl_realtime())) {
@@ -469,6 +505,7 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
   switch (s_app->phase) {
     case SportPhase_Ready: {
       const bool fix = sport_sensors_get_status().gnss == SportGnssStatus_Fix;
+      s_app->workout_busy = prv_workout_app_busy();
       if (!s_app->gnss_off && ++s_app->ready_s >= READY_GNSS_TIMEOUT_S) {
         PBL_LOG_INFO("no start in %u s: GNSS off", READY_GNSS_TIMEOUT_S);
         sport_sensors_gnss_stop();
@@ -496,6 +533,8 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
 
       if (s_app->workout) {
         workout_service_set_distance((int32_t)(s_app->engine.total.distance_mm / 1000));
+        // Auto-paused time does not count in Health either; the steps, to resume on, still do
+        workout_service_set_auto_paused(s_app->engine.state == SportState_AutoPaused);
       }
       sport_recorder_sample(&s_app->engine, &sample, time_s);
       if (events & SportEvent_Lap) {
@@ -518,7 +557,6 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
         prv_show_lap();
       }
       if (events & (SportEvent_AutoPause | SportEvent_AutoResume)) {
-        // The workout service keeps running: steps have to come in to resume on.
         vibes_short_pulse();
         PBL_LOG_DBG("auto %s", (events & SportEvent_AutoPause) ? "pause" : "resume");
       }
@@ -579,6 +617,10 @@ static bool prv_ready_select_special(void) {
 }
 
 static void prv_ready_select(ClickRecognizerRef recognizer, void *context) {
+  if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
+    vibes_double_pulse();
+    return;
+  }
   if (prv_ready_select_special()) {
     return;
   }
@@ -589,6 +631,7 @@ static void prv_ready_select(ClickRecognizerRef recognizer, void *context) {
 
 static void prv_ready_down(ClickRecognizerRef recognizer, void *context) {
   if (s_app->phase == SportPhase_Ready && s_app->resume_offered) {
+    prv_end_orphan_workout();
     sport_store_close(s_app->resume_start);
     s_app->resume_offered = false;
     layer_mark_dirty(s_app->ready_layer);
@@ -596,6 +639,10 @@ static void prv_ready_down(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void prv_ready_select_long(ClickRecognizerRef recognizer, void *context) {
+  if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
+    vibes_double_pulse();
+    return;
+  }
   if (prv_ready_select_special()) {
     return;
   }
@@ -952,6 +999,13 @@ static void prv_stats_from_journal(const SportJournalStats *st, SportStats *out)
 
 // Carry on the unfinished activity offered, paused, its totals and laps from the journal.
 static void prv_resume_activity(void) {
+  if (prv_workout_app_busy()) {
+    s_app->workout_busy = true;
+    vibes_double_pulse();
+    layer_mark_dirty(s_app->ready_layer);
+    return;
+  }
+
   SportJournalReader *r = app_malloc(sizeof(*r));
   SportEngine *e = &s_app->engine;
   SportJournalScan scan;
@@ -1005,7 +1059,14 @@ static void prv_resume_activity(void) {
 
   sport_engine_restore(e, elapsed, &total, e->laps, num_laps, lap_start_s);
   s_app->phase = SportPhase_Active;
-  s_app->workout = workout_service_start_workout(s_app->profile->session_type);
+  // The workout a crash of this app left running carries on, or a new one starts
+  WorkoutServiceClient client;
+  if (workout_service_get_current_workout_client(&client) && client == WorkoutServiceClient_Sport) {
+    s_app->workout = true;
+  } else {
+    s_app->workout =
+        workout_service_start_workout_for(s_app->profile->session_type, WorkoutServiceClient_Sport);
+  }
   sport_sensors_set_workout(s_app->workout);
   if (s_app->workout) {
     workout_service_pause_workout(true);
@@ -1079,6 +1140,10 @@ static void prv_init(const SportProfile *profile) {
   workout_service_frontend_opened();
   sport_sensors_init(profile->sensors);
   prv_check_unfinished();
+  if (!s_app->resume_offered) {
+    prv_end_orphan_workout();
+  }
+  s_app->workout_busy = prv_workout_app_busy();
 
   const time_t t = pbl_realtime();
   struct pbl_tm now;
