@@ -37,7 +37,7 @@
 
 PBL_LOG_MODULE_DEFINE(usb_drive, CONFIG_USB_DRIVE_LOG_LEVEL);
 
-#define SETTINGS_FILE     "usbdrive"
+#define SETTINGS_FILE     "/usbdrive"
 #define SETTINGS_FILE_LEN 512
 #define SETTINGS_KEY      "enabled"
 

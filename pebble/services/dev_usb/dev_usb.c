@@ -30,7 +30,7 @@
 PBL_LOG_MODULE_DEFINE(dev_usb, CONFIG_DEV_USB_LOG_LEVEL);
 
 // A settings file of its own: the preferences a phone syncs cannot turn it on
-#define SETTINGS_FILE     "devusb"
+#define SETTINGS_FILE     "/devusb"
 #define SETTINGS_FILE_LEN 512
 #define SETTINGS_KEY      "enabled"
 
