@@ -126,4 +126,14 @@ bool sys_ecompass_service_subscribed(void);
  */
 void sys_ecompass_get_last_heading(CompassHeadingData *data);
 
+/**
+ * @brief Get the hard-iron correction in use, for tests and tools.
+ *
+ * In the service's north-east-down frame: x is the watch's y, y its x, z its -z. A calibrated
+ * sample is the raw one in that frame less the correction.
+ *
+ * @param[out] corr Correction, milligauss; 0 where there is none yet.
+ */
+void ecompass_get_correction(int16_t corr[3]);
+
 /** @} */

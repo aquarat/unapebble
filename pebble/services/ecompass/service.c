@@ -255,6 +255,12 @@ void ecompass_service_init(void) {
                      &prv_compass_data_service_stop);
 }
 
+void ecompass_get_correction(int16_t corr[3]) {
+  for (int i = 0; i < 3; i++) {
+    corr[i] = s_active_corr[i];
+  }
+}
+
 void ecompass_service_handle(void) {
   static int samples_collected = 0;
 
