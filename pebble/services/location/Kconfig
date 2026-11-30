@@ -21,6 +21,17 @@ config SERVICE_LOCATION_SET_CLOCK
       fix, at most once an hour, and never while a workout runs, which
       times itself on the clock. For watches without a phone to set it.
 
+config SERVICE_LOCATION_ASSIST
+    bool "Assist the receiver"
+    default y
+    help
+      Answer the receiver's requests for assistance as it starts: the
+      time from the clock, once set; the last position, kept in a small
+      file (/gnss/position) at the first fix after 15 minutes, every 15
+      minutes and when the receiver stops, given for up to 30 days with
+      an uncertainty growing with its age; and, with the maps service,
+      the orbit predictions (EPO) of the file loaded from the browser.
+
 module = SERVICE_LOCATION
 module-str = Location
 source "subsys/logging/Kconfig.template.log_level"

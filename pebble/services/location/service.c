@@ -9,6 +9,9 @@
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/services/location.h>
+#ifdef CONFIG_SERVICE_LOCATION_ASSIST
+#include "assist.h"
+#endif
 #ifdef CONFIG_SERVICE_LOCATION_SET_CLOCK
 #include <pbl/services/activity/workout_service.h>
 #include <pbl/services/clock.h>
@@ -95,9 +98,24 @@ static void prv_fix(const struct pbl_gnss *gnss, const struct pbl_gnss_fix *fix,
   prv_clock_check(fix);
 #endif
   pbl_mutex_unlock(&s_lock);
+#ifdef CONFIG_SERVICE_LOCATION_ASSIST
+  location_assist_fix(fix);
+#endif
 }
 
-static const struct pbl_gnss_listener s_listener = {.fix = prv_fix};
+#ifdef CONFIG_SERVICE_LOCATION_ASSIST
+static void prv_assist(const struct pbl_gnss *gnss, const struct pbl_gnss_assist_request *req,
+                       void *user_data) {
+  location_assist_request(req);
+}
+#endif
+
+static const struct pbl_gnss_listener s_listener = {
+  .fix = prv_fix,
+#ifdef CONFIG_SERVICE_LOCATION_ASSIST
+  .assist = prv_assist,
+#endif
+};
 
 bool location_service_is_available(void) {
   return pbl_device_is_ready(&GNSS->dev);
@@ -127,6 +145,11 @@ static void prv_update(PebbleTaskBitset subscribers) {
   s_running = want;
   pbl_mutex_unlock(&s_lock);
   PBL_LOG_DBG("receiver %s", want ? "on" : "off");
+#ifdef CONFIG_SERVICE_LOCATION_ASSIST
+  if (!want) {
+    location_assist_stopped();
+  }
+#endif
 }
 
 static void prv_set_subscribed(PebbleTask task, bool subscribed) {

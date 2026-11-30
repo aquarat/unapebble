@@ -37,3 +37,15 @@ pbl_clar_test(test_maps_session
   DEFINES DUMA_DISABLED ${maps_defines} "MAPS_FIXTURES=\"${PBL_BASE}/tests/fixtures/maps\""
   OVERRIDES dummy_board
 )
+
+# assist.c is included by the test, for its statics
+pbl_clar_test(test_location_assist
+  MODULES pfs
+  SOURCES
+    pebble/services/maps/format.c
+    pebble/services/maps/store.c
+  INCLUDES pebble/services/maps pebble/services/location
+  PLATFORMS emery
+  DEFINES DUMA_DISABLED ${maps_defines} CONFIG_SERVICE_MAPS CONFIG_SERVICE_LOCATION_LOG_LEVEL=4
+  OVERRIDES dummy_board
+)
