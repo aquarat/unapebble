@@ -1,0 +1,189 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Checks every pushed branch and pull request: C formatting of the changed
+# files, the unit tests and host tool tests, and firmware builds for the UNA
+# Watch and an upstream board. unawatch.yml still builds and publishes main.
+#
+# Shell steps only: the runners' job image has no Node, so no JavaScript
+# actions (checkout, cache, ...). Each job clones the repository itself.
+
+name: Checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PEBBLEOS_SDK_ROOT: /opt/pebbleos-sdk-0.1.17
+  VIRTUAL_ENV: /opt/venv
+
+jobs:
+  format:
+    name: clang-format (changed files)
+    runs-on: linux-arm64-docker
+    container:
+      image: ubuntu:24.04
+    steps:
+      - name: Install git and Python
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git python3-venv
+
+      - name: Check out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config --global --add safe.directory '*'
+          auth="Authorization: token $TOKEN"
+          # Full history (trees and commits, blobs on demand) for the
+          # merge-base; no submodules, which the check skips.
+          git -c http.extraHeader="$auth" clone --filter=blob:none --no-checkout \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          cd src
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null ||
+            git -c http.extraHeader="$auth" fetch origin "$GITHUB_REF"
+          git -c http.extraHeader="$auth" checkout --detach "$GITHUB_SHA"
+
+      - name: Install clang-format
+        working-directory: src
+        run: |
+          python3 -m venv "$VIRTUAL_ENV"
+          "$VIRTUAL_ENV/bin/pip" install --no-cache-dir "$(grep '^clang-format==' requirements.txt)"
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+
+      # What changed: a pull request against its base, a push to main since
+      # the previous head of main, any other branch since it left main.
+      - name: Check formatting
+        working-directory: src
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=$(git merge-base "origin/$GITHUB_BASE_REF" HEAD)
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            base=$BEFORE
+            git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD^
+          else
+            base=$(git merge-base origin/main HEAD)
+          fi
+          tools/una/check-format.sh "$base"
+
+  host-tests:
+    name: Unit and host tool tests
+    runs-on: linux-arm64-docker
+    container:
+      image: ubuntu:24.04
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git
+
+      - name: Check out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config --global --add safe.directory '*'
+          auth="Authorization: token $TOKEN"
+          git -c http.extraHeader="$auth" clone --filter=blob:none --no-checkout \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          cd src
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null ||
+            git -c http.extraHeader="$auth" fetch origin "$GITHUB_REF"
+          git -c http.extraHeader="$auth" checkout --detach "$GITHUB_SHA"
+          git submodule update --init --depth 1 --jobs 4
+
+      # The tests are built for the host: no SDK needed.
+      - name: Install the build environment
+        working-directory: src
+        run: |
+          docker/setup.sh apt venv
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+
+      # DUMA, the tests' allocator, guards allocations with page protection
+      # and assumes 4 KiB pages off macOS. The runners are Apple Silicon
+      # Linux hosts with 16 KiB pages: tell it the real size, in this
+      # checkout only.
+      - name: Match DUMA to the page size
+        working-directory: src
+        run: |
+          page=$(getconf PAGESIZE)
+          if [ "$page" != 4096 ]; then
+            sed -i "s/^#define DUMA_PAGE_SIZE 4096\$/#define DUMA_PAGE_SIZE $page/" \
+              tests/vendor/duma/duma_config.h
+            grep -n "DUMA_PAGE_SIZE $page" tests/vendor/duma/duma_config.h
+          fi
+
+      - name: Unit tests
+        working-directory: src
+        run: pbl test
+
+      - name: Console host tests
+        working-directory: src
+        run: python -m pytest tools/libs/pbl-console/tests
+
+      # The tether stub's protocol code built for the host, driven by the
+      # host tools' tests (tools/una's only Python tests).
+      - name: Tether host tests
+        working-directory: src
+        run: make -C tools/una/tether OUT="$PWD/build-tether" test
+
+  firmware:
+    name: Firmware (${{ matrix.board }})
+    runs-on: linux-arm64-docker
+    container:
+      image: ubuntu:24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: unawatch
+            configure: -DCONFIG_RELEASE=y
+            targets: ''
+          # An upstream board, to catch changes that break it.
+          - board: qemu_emery
+            configure: ''
+            targets: qemu_image_micro qemu_image_spi bundle
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git
+
+      - name: Check out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config --global --add safe.directory '*'
+          auth="Authorization: token $TOKEN"
+          # Every commit and tag: the version comes from git describe.
+          git -c http.extraHeader="$auth" clone --filter=blob:none --no-checkout \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          cd src
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null ||
+            git -c http.extraHeader="$auth" fetch origin "$GITHUB_REF"
+          git -c http.extraHeader="$auth" checkout --detach "$GITHUB_SHA"
+          git submodule update --init --depth 1 --jobs 4
+
+      - name: Install the build environment
+        working-directory: src
+        run: |
+          docker/setup.sh apt sdk venv
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+          echo "$PEBBLEOS_SDK_ROOT/arm-none-eabi/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        working-directory: src
+        env:
+          BOARD: ${{ matrix.board }}
+          CONFIGURE: ${{ matrix.configure }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          pbl configure --board "$BOARD" $CONFIGURE
+          pbl build $TARGETS
