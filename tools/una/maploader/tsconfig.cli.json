@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "cli-dist",
+    "rootDir": "src",
+    "sourceMap": true
+  },
+  "include": ["src/cli.ts", "src/fixtures.ts"]
+}

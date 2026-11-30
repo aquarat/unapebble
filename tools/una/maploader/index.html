@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 The unapebble authors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>UNA Watch map loader</title>
+    <meta name="description" content="Make offline maps and routes for the UNA Watch running unapebble, and load them over Bluetooth or USB." />
+  </head>
+  <body>
+    <header>
+      <h1>UNA Watch map loader</h1>
+      <p class="sub">Offline maps and routes for unapebble's Sport apps</p>
+    </header>
+    <main>
+      <section id="mapwrap">
+        <div id="map"></div>
+        <div class="maptools">
+          <button id="draw" type="button">Draw area</button>
+          <button id="useview" type="button">Use this view</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>1. Area</h2>
+        <p id="areainfo" class="muted">Draw a rectangle on the map (Draw area, then drag), or use the current view.</p>
+        <label>Name <input id="name" maxlength="23" value="My map" autocomplete="off" /></label>
+        <label class="check"><input id="buildings" type="checkbox" /> Buildings (bigger file)</label>
+
+        <h2>2. Route (optional)</h2>
+        <label>GPX track or route <input id="gpx" type="file" accept=".gpx,application/gpx+xml" /></label>
+        <p id="routeinfo" class="muted"></p>
+
+        <h2>3. Build</h2>
+        <button id="build" type="button" disabled>Download tiles and build</button>
+        <p id="buildinfo" class="muted"></p>
+        <progress id="buildprog" max="1" value="0" hidden></progress>
+        <canvas id="preview" width="480" height="480" hidden></canvas>
+        <div class="row">
+          <button id="dlmap" type="button" disabled>Download .umap</button>
+          <button id="dlroute" type="button" disabled>Download .urte</button>
+        </div>
+
+        <h2>4. Send to the watch</h2>
+        <p>On the watch, open <b>Maps</b> in the launcher, then <b>Load maps</b>, and keep that screen open.</p>
+        <div class="row">
+          <button id="connble" type="button">Connect over Bluetooth</button>
+          <button id="connusb" type="button">Connect over USB</button>
+        </div>
+        <p id="linkinfo" class="muted">Not connected.</p>
+        <div class="row">
+          <button id="sendmap" type="button" disabled>Send map</button>
+          <button id="sendroute" type="button" disabled>Send route</button>
+          <button id="cancel" type="button" disabled>Cancel</button>
+        </div>
+        <div class="row">
+          <button id="delmap" type="button" disabled>Delete the watch's map</button>
+          <button id="delroute" type="button" disabled>Delete the watch's route</button>
+        </div>
+        <progress id="sendprog" max="1" value="0" hidden></progress>
+        <p id="sendinfo" class="muted"></p>
+        <pre id="log" aria-live="polite"></pre>
+
+        <details>
+          <summary>Which browser, which cable</summary>
+          <ul>
+            <li>
+              <b>Bluetooth</b> needs Chrome on Android with the watch bonded to that phone, or a desktop
+              Chrome or Edge that is the watch's bonded device. The watch takes maps only over an
+              encrypted link from its bonded device. Firefox and Safari have no Web Bluetooth.
+            </li>
+            <li>
+              <b>USB</b> (WebUSB) works in desktop Chrome and Edge, and in Chrome on Android with a USB OTG
+              cable. Windows needs no driver. On Linux, allow your user to open the watch with a udev rule,
+              e.g. <code>/etc/udev/rules.d/70-una-watch.rules</code>:
+              <pre>SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0002", TAG+="uaccess"</pre>
+              then <code>sudo udevadm control --reload</code> and plug the watch in again.
+            </li>
+            <li>
+              Transfers resume: if the link drops, the loader reconnects and the watch carries on from what
+              it has stored.
+            </li>
+            <li>
+              Tiles are downloaded from OpenFreeMap when you press Build (at most 3,000 tiles and 50 MB, a
+              few at a time) and kept in this browser's cache, so building the same area again downloads
+              nothing.
+            </li>
+          </ul>
+        </details>
+      </section>
+    </main>
+    <footer>
+      Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ©
+      <a href="https://openmaptiles.org/">OpenMapTiles</a>; tiles and style by
+      <a href="https://openfreemap.org/">OpenFreeMap</a>.
+      <a href="https://github.com/aquarat/unapebble">unapebble</a> is Apache-2.0.
+    </footer>
+    <script type="module" src="/src/web/main.ts"></script>
+  </body>
+</html>

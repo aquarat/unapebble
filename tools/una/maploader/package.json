@@ -1,0 +1,32 @@
+{
+  "name": "unapebble-maploader",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Builds maps and routes for the UNA Watch from OpenFreeMap's vector tiles and loads them over Bluetooth or USB",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build && tsc -p tsconfig.cli.json",
+    "build:cli": "tsc -p tsconfig.cli.json",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "fixtures": "tsc -p tsconfig.cli.json && node cli-dist/fixtures.js ../../../tests/fixtures/maps",
+    "cli": "node cli-dist/cli.js",
+    "deploy:dry": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "maplibre-gl": "6.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.169.1"
+  }
+}

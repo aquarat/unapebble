@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 The unapebble authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The map loader as a Cloudflare Workers static-assets site at
+// https://unapebble.aquarat.co.uk. No account ID here (the repository is
+// public): `wrangler deploy` takes CLOUDFLARE_ACCOUNT_ID and
+// CLOUDFLARE_API_TOKEN from the environment (.forgejo/workflows/maploader.yml).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "unapebble",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "unapebble.aquarat.co.uk", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
