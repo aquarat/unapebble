@@ -134,6 +134,35 @@ int pbl_gnss_get_stats(const struct pbl_gnss *gnss, struct pbl_gnss_stats *stats
   return 0;
 }
 
+int pbl_gnss_assist(const struct pbl_gnss *gnss, const struct pbl_gnss_assist *data) {
+  int ret;
+
+  if (!pbl_device_is_ready(&gnss->dev)) {
+    return -ENODEV;
+  }
+
+  if (gnss->ops->assist == nullptr) {
+    return -ENOTSUP;
+  }
+
+  pbl_gnss_lock(gnss);
+  ret = gnss->state->interval_ms != 0U ? gnss->ops->assist(gnss, data) : -ENODEV;
+  pbl_gnss_unlock(gnss);
+
+  return ret;
+}
+
+void pbl_gnss_report_assist_request(const struct pbl_gnss *gnss,
+                                    const struct pbl_gnss_assist_request *req) {
+  const struct pbl_gnss_listener *listener = gnss->state->listener;
+
+  pbl_mutex_assert_held(&gnss->state->lock, true);
+
+  if (listener != nullptr && listener->assist != nullptr) {
+    listener->assist(gnss, req, listener->user_data);
+  }
+}
+
 #ifdef CONFIG_GNSS_REPLAY
 static bool s_replay;
 static struct gnss_sim_track s_replay_track;

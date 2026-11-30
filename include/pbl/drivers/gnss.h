@@ -119,6 +119,81 @@ struct pbl_gnss_stats {
   uint8_t best_cn0;
   /** Milliseconds from the start of the receiver to its first fix, 0 until then. */
   uint32_t time_to_fix_ms;
+  /** Assistance commands sent. */
+  uint32_t assists;
+};
+
+/** @brief Constellations, as the receivers' aiding requests number them. */
+enum pbl_gnss_system {
+  PBL_GNSS_SYSTEM_GPS = 0,
+  PBL_GNSS_SYSTEM_GLONASS = 1,
+  PBL_GNSS_SYSTEM_GALILEO = 2,
+  PBL_GNSS_SYSTEM_BEIDOU = 3,
+  PBL_GNSS_SYSTEM_QZSS = 4,
+  /** @cond INTERNAL_HIDDEN */
+  PBL_GNSS_SYSTEM_COUNT,
+  /** @endcond */
+};
+
+/** @brief Assistance, which a receiver asks for and is given. */
+enum pbl_gnss_assist_type {
+  /** UTC time. */
+  PBL_GNSS_ASSIST_TIME,
+  /** A reference position. */
+  PBL_GNSS_ASSIST_POSITION,
+  /** Predicted orbits of a constellation, in the receiver's own format. */
+  PBL_GNSS_ASSIST_ORBITS,
+};
+
+/** @brief Bytes of an orbit record: one satellite for six hours (Airoha's EPO). */
+#define PBL_GNSS_ORBIT_RECORD_LEN 72U
+
+/** @brief Most orbit records given at once: a constellation's satellites and its header. */
+#define PBL_GNSS_ORBIT_MAX_RECORDS 40U
+
+/** @brief What a receiver asks for. */
+struct pbl_gnss_assist_request {
+  /** An enum pbl_gnss_assist_type. */
+  uint8_t type;
+  /** Orbits: the constellation, an enum pbl_gnss_system. */
+  uint8_t system;
+  /** Orbits: the time they are wanted for, in hours since the GPS epoch (1980-01-06). */
+  uint32_t gps_hour;
+};
+
+/** @brief Assistance for a receiver. */
+struct pbl_gnss_assist {
+  /** An enum pbl_gnss_assist_type. */
+  uint8_t type;
+  union {
+    /** Time. */
+    struct {
+      /** UTC, in milliseconds since the epoch. */
+      uint64_t utc_ms;
+    } time;
+    /** Reference position. */
+    struct {
+      /** Latitude and longitude, in 1e-7 degrees. */
+      int32_t lat_e7;
+      int32_t lon_e7;
+      /** Altitude above mean sea level, in centimetres. */
+      int32_t alt_cm;
+      /** Horizontal and vertical uncertainty, in metres. */
+      uint32_t acc_m;
+      uint32_t acc_vert_m;
+    } position;
+    /** Orbits. */
+    struct {
+      /** An enum pbl_gnss_system. */
+      uint8_t system;
+      /** The first record is the constellation's header (Galileo and BeiDou). */
+      bool header;
+      /** Records, at most PBL_GNSS_ORBIT_MAX_RECORDS. */
+      uint8_t count;
+      /** count * PBL_GNSS_ORBIT_RECORD_LEN bytes, copied before pbl_gnss_assist() returns. */
+      const uint8_t *records;
+    } orbits;
+  };
 };
 
 struct pbl_gnss;
@@ -127,6 +202,12 @@ struct pbl_gnss;
 struct pbl_gnss_listener {
   /** Optional. New epoch. */
   void (*fix)(const struct pbl_gnss *gnss, const struct pbl_gnss_fix *fix, void *user_data);
+  /**
+   * Optional. The receiver asks for assistance, to be given with pbl_gnss_assist() from another
+   * context: the device lock is held.
+   */
+  void (*assist)(const struct pbl_gnss *gnss, const struct pbl_gnss_assist_request *req,
+                 void *user_data);
   /** Data passed to the callbacks. */
   void *user_data;
 };
@@ -141,6 +222,8 @@ struct pbl_gnss_ops {
   int (*stop)(const struct pbl_gnss *gnss);
   /** Optional. Read the statistics. */
   void (*get_stats)(const struct pbl_gnss *gnss, struct pbl_gnss_stats *stats);
+  /** Optional. Queue assistance for the running receiver, copying it. */
+  int (*assist)(const struct pbl_gnss *gnss, const struct pbl_gnss_assist *data);
 };
 
 /** @brief GNSS runtime state. */
@@ -268,6 +351,29 @@ int pbl_gnss_get_stats(const struct pbl_gnss *gnss, struct pbl_gnss_stats *stats
  * @param fix Epoch.
  */
 void pbl_gnss_report_fix(const struct pbl_gnss *gnss, const struct pbl_gnss_fix *fix);
+
+/**
+ * @brief Give the running receiver assistance it asked for, or may use.
+ *
+ * The driver copies it and sends it once the receiver is set up, in the order given.
+ *
+ * @param gnss Receiver.
+ * @param data Assistance.
+ * @return 0, -ENODEV if the receiver is not running, -ENOTSUP if the driver takes none of this
+ *         type, -EINVAL for data it cannot send, or -ENOMEM while it still sends earlier orbits.
+ */
+int pbl_gnss_assist(const struct pbl_gnss *gnss, const struct pbl_gnss_assist *data);
+
+/**
+ * @brief Report a request for assistance to the listener.
+ *
+ * For drivers. Must be called with the device lock held.
+ *
+ * @param gnss Receiver.
+ * @param req Request.
+ */
+void pbl_gnss_report_assist_request(const struct pbl_gnss *gnss,
+                                    const struct pbl_gnss_assist_request *req);
 
 /**
  * @brief Replay the simulator's route over the receiver's epochs (CONFIG_GNSS_REPLAY).
