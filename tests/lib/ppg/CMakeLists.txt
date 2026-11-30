@@ -7,3 +7,9 @@ pbl_clar_test(test_ppg_common
   INCLUDES
     lib/ppg
 )
+
+pbl_clar_test(test_ppg_hr
+  SOURCES
+    lib/ppg/common.c
+    lib/ppg/hr.c
+)

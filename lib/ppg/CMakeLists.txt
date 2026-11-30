@@ -4,4 +4,5 @@
 pbl_library()
 pbl_library_sources(
   common.c
+  hr.c
 )

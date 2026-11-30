@@ -65,6 +65,13 @@ typedef struct {
 } PPGHeartRateResult;
 
 /** @cond INTERNAL_HIDDEN */
+/* Spectrum bins kept, from 0 Hz: enough for the second harmonic of most heart rates. */
+#define PPG_HR_SPEC_BINS 160U
+/* Resampled accelerometer samples waiting for their PPG samples. */
+#define PPG_HR_ACC_FIFO 64U
+/* Taps per accelerometer axis of the adaptive motion canceller. */
+#define PPG_HR_NLMS_TAPS 4U
+
 typedef struct {
   float b0, b1, b2, a1, a2;
 } PPGBiquad;
@@ -78,22 +85,37 @@ typedef struct {
 typedef struct {
   /** @cond INTERNAL_HIDDEN */
   uint32_t rate_mhz;
+  uint32_t acc_rate_mhz;
+  float fs;
   uint16_t window_len;
   uint16_t pos;
   uint16_t count;
   uint16_t since_estimate;
-  float ppg[PPG_HR_WINDOW_MAX];
-  float acc[PPG_HR_WINDOW_MAX];
-  float hp_state[4];
-  float bp_state[8];
-  float acc_bp_state[8];
-  float acc_resample_phase;
-  float acc_last;
-  float dc;
-  bool dc_valid;
   uint16_t settle;
+  int32_t ref;
+  float ref_scale;
+  bool ref_valid;
+  PPGBiquad hp;
+  PPGBiquad lp;
+  PPGBiquadState ppg_bp[3];
+  PPGBiquadState acc_bp[3][2];
+  float acc_phase;
+  float acc_sum[3];
+  uint16_t acc_sum_n;
+  int16_t acc_hold[3];
+  int16_t fifo[PPG_HR_ACC_FIFO][3];
+  uint8_t fifo_head;
+  uint8_t fifo_count;
+  bool acc_seen;
+  bool acc_primed;
+  float nlms_x[3][PPG_HR_NLMS_TAPS];
+  float nlms_w[3][PPG_HR_NLMS_TAPS];
+  float ppg[PPG_HR_WINDOW_MAX];
+  int16_t acc[PPG_HR_WINDOW_MAX][3];
+  float fft[PPG_HR_FFT_LEN];
+  float ppg_pow[PPG_HR_SPEC_BINS];
+  float acc_pow[PPG_HR_SPEC_BINS];
   float tracked_bpm;
-  uint8_t tracked_quality;
   uint8_t lost;
   PPGHeartRateResult result;
   bool result_new;
@@ -130,7 +152,8 @@ void ppg_hr_push_accel(PPGHeartRate *hr, const PPGAccelSample *acc, size_t n, ui
 void ppg_hr_push(PPGHeartRate *hr, const int32_t *samples, size_t n);
 
 /**
- * @brief Mark a step in the signal: the LED current, exposure or gain changed before the next sample.
+ * @brief Mark a step in the signal: the LED current, exposure or gain changed before the next
+ * sample.
  *
  * @param hr Estimator.
  */
