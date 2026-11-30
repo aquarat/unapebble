@@ -301,6 +301,19 @@ time_t activity_prefs_get_activation_time(void) {
   return 0;
 }
 
+#ifdef CONFIG_UNITS_DISTANCE_DEFAULT_KM
+UnitsDistance shell_prefs_get_units_distance(void) {
+  return UnitsDistance_KM;
+}
+
+UnitsWind shell_prefs_get_units_wind(void) {
+  return UnitsWind_KmH;
+}
+
+UnitsTemperature shell_prefs_get_units_temperature(void) {
+  return UnitsTemperature_Celsius;
+}
+#else
 UnitsDistance shell_prefs_get_units_distance(void) {
   return UnitsDistance_Miles;
 }
@@ -312,6 +325,7 @@ UnitsWind shell_prefs_get_units_wind(void) {
 UnitsTemperature shell_prefs_get_units_temperature(void) {
   return UnitsTemperature_Fahrenheit;
 }
+#endif
 
 GColor shell_prefs_get_theme_highlight_color(void) {
   return PBL_IF_COLOR_ELSE(GColorVividCerulean, GColorBlack);

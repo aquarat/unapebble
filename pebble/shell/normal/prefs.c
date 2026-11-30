@@ -65,7 +65,12 @@ static bool s_clock_time_source_is_manual = false;
 static int16_t s_clock_phone_timezone_id = -1;
 
 #define PREF_KEY_UNITS_DISTANCE "unitsDistance"
-static uint8_t s_units_distance = UnitsDistance_Miles;
+#ifdef CONFIG_UNITS_DISTANCE_DEFAULT_KM
+#define UNITS_DISTANCE_DEFAULT UnitsDistance_KM
+#else
+#define UNITS_DISTANCE_DEFAULT UnitsDistance_Miles
+#endif
+static uint8_t s_units_distance = UNITS_DISTANCE_DEFAULT;
 
 #define PREF_KEY_UNITS_WIND "unitsWind"
 static uint8_t s_units_wind = UnitsWind_FromDistance;
@@ -424,7 +429,7 @@ static bool prv_set_s_clock_phone_timezone_id(int16_t *new_value) {
 
 static bool prv_set_s_units_distance(uint8_t *new_unit) {
   if (*new_unit >= UnitsDistanceCount) {
-    s_units_distance = UnitsDistance_Miles;
+    s_units_distance = UNITS_DISTANCE_DEFAULT;
     return false;
   }
   s_units_distance = *new_unit;
