@@ -221,6 +221,9 @@ PBL_T_STATIC bool prv_can_turn_sensor_on(void) {
 // background SpO2 session) can't light its LED or turn the sensor on.
 static HRMFeature prv_prefs_allowed_features(void) {
   HRMFeature allowed = (HRMFeature)~0;
+#ifndef CONFIG_HRM_SPO2
+  allowed &= (HRMFeature)~HRMFeature_SpO2;
+#endif
 #ifndef CONFIG_RECOVERY_FW
   // The recovery firmware doesn't gate the sensor on user prefs (see prv_can_turn_sensor_on()).
   if (!activity_prefs_spo2_is_enabled()) {
@@ -240,10 +243,16 @@ static HRMFeature prv_prefs_allowed_features(void) {
 // background and lingering subscribers from lighting a disabled path.
 static HRMFeature prv_subscriber_allowed_features(const HRMSubscriberState *state,
                                                   HRMFeature prefs_allowed) {
+#ifndef CONFIG_HRM_SPO2
+  // The driver measures no SpO2: asking it to would keep the sensor on for nothing
+  const HRMFeature features = state->features & (HRMFeature)~HRMFeature_SpO2;
+#else
+  const HRMFeature features = state->features;
+#endif
   if (state->task == PebbleTask_App) {
-    return state->features;
+    return features;
   }
-  return state->features & prefs_allowed;
+  return features & prefs_allowed;
 }
 
 #ifndef CONFIG_MFG
@@ -1148,12 +1157,17 @@ static int prv_cmd_hrm_read(const struct pbl_shell *sh, size_t argc, char **argv
 }
 
 static int prv_cmd_spo2_read(const struct pbl_shell *sh, size_t argc, char **argv) {
+#ifndef CONFIG_HRM_SPO2
+  pbl_shell_error(sh, "The sensor's driver measures no SpO2");
+  return -ENOTSUP;
+#else
   // Console subscribers are subject to the pref mask; a reading would never come.
   if (!(prv_prefs_allowed_features() & HRMFeature_SpO2)) {
     pbl_shell_error(sh, "SpO2 monitoring is disabled");
     return -EPERM;
   }
   return prv_console_subscribe(sh, HRMFeature_SpO2, HRMEvent_SpO2);
+#endif
 }
 
 static const struct pbl_shell_cmd sub_hrm[] = {

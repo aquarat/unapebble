@@ -11,8 +11,15 @@ if HRM
 config HRM_GH3X2X
     bool "Goodix GH3X2X"
     select KERNEL_SYS_WORKQ
+    select HRM_SPO2
     help
       Support for the Goodix GH3X2X heart rate sensor.
+
+config HRM_SPO2
+    bool
+    help
+      The driver measures SpO2 for the HRM manager. Without it the manager
+      never asks for SpO2 and Settings does not offer it.
 
 config HRM_HRV
     bool "HRV (RR interval) support"
@@ -34,6 +41,8 @@ config HRM_QEMU
     bool "QEMU"
     default y
     depends on SOC_QEMU_PEBBLE
+    # Stands in for the boards with SpO2, whose Settings it shows
+    select HRM_SPO2
     help
       QEMU heart rate monitor. QEMU emulates none, so it can be enabled
       but never delivers samples.

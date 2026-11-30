@@ -452,6 +452,8 @@ pbl_clar_test(test_hrm_manager
     tests/fakes/fake_rtc.c
     tests/fakes/fake_accel_service.c
   OVERRIDES dummy_board
+  # A driver that measures SpO2, as the GH3X2X does
+  DEFINES CONFIG_HRM_SPO2
 )
 
 pbl_clar_test(test_app_glance_service
