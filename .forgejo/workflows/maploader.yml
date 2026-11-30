@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The map loader (tools/una/maploader): typecheck, tests, build and a dry-run
+# deploy on every push and pull request that touches it; on main, with the
+# repository variable DEPLOY_ENABLED set to true, deploys it to Cloudflare
+# (https://unapebble.aquarat.co.uk) and checks that the site serves the build.
+
+name: Map loader
+
+on:
+  push:
+    paths:
+      - 'tools/una/maploader/**'
+      - '.forgejo/workflows/maploader.yml'
+  pull_request:
+    paths:
+      - 'tools/una/maploader/**'
+      - '.forgejo/workflows/maploader.yml'
+  workflow_dispatch:
+
+jobs:
+  maploader:
+    runs-on: linux-arm64-docker
+    container:
+      image: node:24-bookworm
+    steps:
+      # No JavaScript actions: a plain git checkout.
+      - name: Check out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config --global --add safe.directory '*'
+          auth="Authorization: token $TOKEN"
+          git -c http.extraHeader="$auth" clone --filter=blob:none --no-checkout \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" src
+          cd src
+          git -c http.extraHeader="$auth" checkout --detach "$GITHUB_SHA"
+
+      - name: Install
+        working-directory: src/tools/una/maploader
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: src/tools/una/maploader
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: src/tools/una/maploader
+        run: npm test
+
+      - name: Build
+        working-directory: src/tools/una/maploader
+        run: npm run build
+
+      - name: Deploy (dry run)
+        working-directory: src/tools/una/maploader
+        run: npx wrangler deploy --dry-run
+
+      - name: Deploy
+        if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+        working-directory: src/tools/una/maploader
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+      # The LAN's DNS filter can cache a negative answer for a new name for
+      # half an hour: resolve through 1.1.1.1 instead.
+      - name: Check the site
+        if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+        working-directory: src/tools/una/maploader
+        run: |
+          host=unapebble.aquarat.co.uk
+          want=$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' dist/index.html | head -n 1)
+          test -n "$want"
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if curl -fsS --doh-url https://1.1.1.1/dns-query "https://$host/" -o /tmp/index.html \
+              && grep -q "$want" /tmp/index.html; then
+              echo "https://$host/ serves this build ($want)"
+              exit 0
+            fi
+            echo "not yet (try $i); waiting"
+            sleep 10
+          done
+          echo "https://$host/ does not serve this build" >&2
+          exit 1
