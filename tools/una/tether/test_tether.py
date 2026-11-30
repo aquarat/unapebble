@@ -399,6 +399,8 @@ class FakeShell(threading.Thread):
             if not self.active:
                 self.active = True
                 self.out(b"\r\npebble> ")
+                # The reader may see this prompt on its own, before the next
+                time.sleep(0.05)
             c = data
             if c == b"\x03":
                 self.line = b""
