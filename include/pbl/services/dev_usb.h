@@ -33,6 +33,9 @@ void dev_usb_set_enabled(bool enabled);
 /** @brief Whether the setting is overridden on, by @c CONFIG_DEV_USB_FORCE. */
 bool dev_usb_is_forced(void);
 
+/** @brief Whether the USB is powered only while plugged in (@c CONFIG_DEV_USB_FOLLOW_VBUS). */
+bool dev_usb_follows_vbus(void);
+
 /** @brief Whether the device is connected to the bus now. */
 bool dev_usb_is_connected(void);
 

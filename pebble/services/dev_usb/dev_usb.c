@@ -77,11 +77,16 @@ bool dev_usb_is_forced(void) {
 #endif
 }
 
+bool dev_usb_follows_vbus(void) {
+#ifdef CONFIG_DEV_USB_FOLLOW_VBUS
+  return true;
+#else
+  return false;
+#endif
+}
+
 static bool prv_wanted(void) {
-  if (dev_usb_is_forced()) {
-    return true;
-  }
-  if (!atomic_load(&s_enabled)) {
+  if (!dev_usb_is_forced() && !atomic_load(&s_enabled)) {
     return false;
   }
 #ifdef CONFIG_DEV_USB_FOLLOW_VBUS
@@ -214,8 +219,9 @@ static int prv_cmd_usb(const struct pbl_shell *sh, size_t argc, char **argv) {
     }
   }
 
-  pbl_shell_print(sh, "setting %s%s, %s, USB %s%s", atomic_load(&s_enabled) ? "on" : "off",
+  pbl_shell_print(sh, "setting %s%s%s, %s, USB %s%s", atomic_load(&s_enabled) ? "on" : "off",
                   dev_usb_is_forced() ? " (forced on)" : "",
+                  dev_usb_follows_vbus() ? " (while plugged in)" : "",
                   atomic_load(&s_plugged) ? "plugged in" : "unplugged",
                   pbl_usbd_is_enabled() ? "connected" : "off",
                   pbl_usbd_is_configured()
