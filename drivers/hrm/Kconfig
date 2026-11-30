@@ -15,6 +15,36 @@ config HRM_GH3X2X
     help
       Support for the Goodix GH3X2X heart rate sensor.
 
+config HRM_PAH8316
+    bool "PixArt PAH8316"
+    select KERNEL_SYS_WORKQ
+    select PPG
+    help
+      Support for the PixArt PAH8316 optical sensor, with the open heart
+      rate and beat-to-beat interval algorithms of lib/ppg. Its SpO2 is an
+      uncalibrated experiment, only in its shell commands.
+
+config HRM_PAH8316_MIN_PULSE_PPM
+    int "Least variation of the light taken for a pulse (ppm)"
+    default 300
+    range 1 100000
+    depends on HRM_PAH8316
+    help
+      The PAH8316's samples vary about their trend by this many millionths
+      of their level, at the least (the median over 8 s), for a heart rate
+      to be reported: below it the sensor sees no pulse, and the spectrum's
+      peak is noise. With nothing on the sensor a second of samples varies
+      by 30 to 100 ppm (measured); a pulse at the wrist is expected to give
+      thousands, which is yet to be measured.
+
+config HRM_PAH8316_SHELL
+    bool "PAH8316 shell commands"
+    default DRIVER_SHELL
+    depends on HRM_PAH8316 && SHELL
+    help
+      The ppg command: the sensor's state, HRV statistics, the experimental
+      SpO2 and a trace of the samples.
+
 config HRM_SPO2
     bool
     help
@@ -23,12 +53,12 @@ config HRM_SPO2
 
 config HRM_HRV
     bool "HRV (RR interval) support"
-    depends on HRM_GH3X2X
+    depends on HRM_GH3X2X || HRM_PAH8316
     help
       Expose heart-rate-variability (RR/inter-beat interval) data from the
-      HRM sensor. Enables the Goodix HRV algorithm and links the nonfree
-      HRV library. Off by default; HRV is only sampled while an app holds
-      an HRV subscription.
+      HRM sensor. On the GH3X2X it enables the Goodix HRV algorithm and
+      links the nonfree HRV library; on the PAH8316 it uses lib/ppg. Off by
+      default; HRV is only sampled while an app holds an HRV subscription.
 
 config HRM_GH3X2X_FACTORY_TEST
     bool "GH3X2X factory tests"
