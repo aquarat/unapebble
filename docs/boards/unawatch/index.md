@@ -700,6 +700,29 @@ formats its filesystem when it cannot mount it at boot; a future UNA
 bootloader or firmware that used the GUI region; deleting them, or the
 retention above.
 
+(unawatch-maps)=
+
+## Maps and routes
+
+The Sport apps' last screen is a map: the breadcrumb of the track so far, a
+planned route with the distance to go and an off-course alert, and an
+OpenStreetMap map under them, north up, zoomed with held Up and Down
+(`pebble/apps/system/sport/nav.c` and the files beside it, decisions from
+261130-143000-01). The map and the route are files of our own formats
+({doc}`maps-format`) in the filesystem, at most 4 MiB for the map
+(`CONFIG_SERVICE_MAPS_MAX_KIB`), stored by `pebble/services/maps` in two slots
+behind a pointer file so that a new one replaces the old atomically. A web
+app, `tools/una/maploader`, hosted at <https://unapebble.aquarat.co.uk>,
+builds them from OpenFreeMap's vector tiles and a GPX file and sends them over
+Web Bluetooth (a GATT service, encrypted and bonded links only) or WebUSB (a
+vendor interface with WinUSB descriptors, `CONFIG_SERVICE_MAPS_USB`), while
+the **Maps** app's **Load maps** screen is open. {doc}`maps` is the user's
+guide.
+
+In the shell (builds with one): `maps` (the transfer's state), `maps info`,
+`maps allow on|off` (as the Load maps screen), `maps delete map|route`, and
+`maps rx BASE64`, the transfer protocol over the console.
+
 ## Power off
 
 The watch powers off through its bootloader: power-off sets backup register
@@ -991,6 +1014,8 @@ phone.md
 hardware.md
 tether.md
 workouts.md
+maps.md
+maps-format.md
 field-test.md
 decisions/index.md
 ```
