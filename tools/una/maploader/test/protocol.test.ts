@@ -23,6 +23,7 @@ import {
   type RawFrame,
   type Transport,
 } from '../src/protocol.js';
+import { smallEpo } from '../src/fixtures.js';
 import { SimWatch } from './helpers.js';
 
 function file(n: number, seed = 1): Uint8Array {
@@ -62,6 +63,27 @@ describe('client against a simulated watch', () => {
     const c = new MapsClient(w.connect());
     const info = await c.hello();
     expect(info).toMatchObject({ version: 1, allowed: true, maxData: 200, window: 800, routeSize: 100, routeCrc: crc32(file(100)), mapSize: 0 });
+  });
+
+  it('reads the orbit file in INFO, and none from a firmware that takes none', async () => {
+    const epo = smallEpo();
+    const w = new SimWatch();
+    w.stored.set(Kind.Epo, epo);
+    expect((await new MapsClient(w.connect()).hello()).epo).toEqual({
+      size: epo.length,
+      crc: crc32(epo),
+      end: 1795996800 - 18 + 12 * 3600,
+    });
+    expect((await new MapsClient(new SimWatch().connect()).hello()).epo).toEqual({ size: 0, crc: 0, end: 0 });
+    expect((await new MapsClient(new SimWatch({ oldFirmware: true }).connect()).hello()).epo).toBeNull();
+  });
+
+  it('sends an orbit file as its own kind', async () => {
+    const epo = smallEpo();
+    const w = new SimWatch();
+    await uploadWithResume(async () => w.connect(), Kind.Epo, epo, {});
+    expect(w.stored.get(Kind.Epo)).toEqual(epo);
+    expect(w.stored.has(Kind.Map)).toBe(false);
   });
 
   it('sends a file in a window of DATA frames', async () => {

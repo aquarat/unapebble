@@ -13,6 +13,7 @@ import { concat } from './bytes.js';
 import { Cls, Geom } from './classes.js';
 import { crc32 } from './crc32.js';
 import { dumpUmap, dumpUrte } from './dump.js';
+import { buildUepo, GPS_SATS, hourToUnix, parseEpo, RECORD_LEN } from './epo.js';
 import { WORLD, xToLon, yToLat, type BBox } from './mercator.js';
 import { begin, data, describeFrame, end, hello, Kind, splitFrames } from './protocol.js';
 import { encodeUrte, type LatLon } from './route.js';
@@ -94,6 +95,32 @@ export function smallRoute(): Uint8Array {
   return encodeUrte('Üetliberg loop', pts);
 }
 
+/** GPS orbit records of EPO's layout, from a GPS hour, a pattern in place of the orbits. */
+export function syntheticEpo(firstHour: number, sets: number): Uint8Array {
+  const b = new Uint8Array(sets * GPS_SATS * RECORD_LEN);
+  for (let i = 0; i < sets * GPS_SATS; i++) {
+    const at = i * RECORD_LEN;
+    const hour = firstHour + Math.floor(i / GPS_SATS) * 6;
+    b[at] = hour & 0xff;
+    b[at + 1] = (hour >> 8) & 0xff;
+    b[at + 2] = (hour >> 16) & 0xff;
+    b[at + 3] = 1 + (i % GPS_SATS);
+    for (let k = 4; k < RECORD_LEN; k++) b[at + k] = (i * 7 + k) & 0xff;
+  }
+  return b;
+}
+
+/** Two sets from 2026-11-30 00:00 GPS, as the watch stores them. */
+export function smallEpo(): Uint8Array {
+  const first = 411120;
+  return buildUepo(parseEpo(syntheticEpo(first, 4)), {
+    nowS: hourToUnix(first) + 3600,
+    days: 0.5,
+    sourceUtc: FIXTURE_CREATED,
+    name: 'Fixture EPO',
+  }).bytes;
+}
+
 /** HELLO, BEGIN (the route), its bytes in 3 DATA frames, END. */
 export function session(route: Uint8Array): Uint8Array {
   const n = route.length;
@@ -125,6 +152,7 @@ async function main(dir: string): Promise<void> {
     ['small.urte.txt', dumpUrte(urte)],
     ['session.bin', sess],
     ['session.txt', sessionText(sess)],
+    ['small.uepo', smallEpo()],
   ];
   for (const [name, content] of files) {
     await writeFile(join(dir, name), content);

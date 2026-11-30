@@ -9,9 +9,13 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "unapebble",
   "compatibility_date": "2026-11-01",
+  // The Worker answers /epo/* (satellite data for the watch's GNSS); the rest is static assets
+  "main": "src/worker/index.ts",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "404-page"
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/epo/*"]
   },
   "routes": [{ "pattern": "unapebble.aquarat.co.uk", "custom_domain": true }],
   "workers_dev": false,

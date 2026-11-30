@@ -16,6 +16,12 @@ import {
   type Transport,
 } from '../src/protocol.js';
 
+/** The Unix time a UEPO file holds until, from its header. */
+export function epoEnd(b: Uint8Array): number {
+  const v = new DataView(b.buffer, b.byteOffset);
+  return (v.getUint32(16, true) + v.getUint16(20, true) * 6) * 3600 + 315964800 - 18;
+}
+
 // ---- MVT encoding -----------------------------------------------------------
 
 class Pb {
@@ -130,6 +136,8 @@ export interface SimOptions {
   window?: number;
   allowed?: boolean;
   largestMap?: number;
+  /** A watch whose firmware takes no orbit files: an INFO of 32 bytes. */
+  oldFirmware?: boolean;
   free?: number;
   /** Drop the DATA frame at this offset, once. */
   dropAt?: number;
@@ -179,6 +187,7 @@ export class SimWatch {
       case Frame.Hello: {
         const map = this.stored.get(Kind.Map);
         const route = this.stored.get(Kind.Route);
+        const epo = this.stored.get(Kind.Epo);
         t.deliver(
           encodeInfo({
             version: 1,
@@ -191,6 +200,9 @@ export class SimWatch {
             mapCrc: map ? crc32(map) : 0,
             routeSize: route?.length ?? 0,
             routeCrc: route ? crc32(route) : 0,
+            epo: this.opts.oldFirmware
+              ? null
+              : { size: epo?.length ?? 0, crc: epo ? crc32(epo) : 0, end: epo ? epoEnd(epo) : 0 },
           }),
         );
         return;

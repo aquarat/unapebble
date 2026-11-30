@@ -92,6 +92,29 @@ void test_maps_session__fixture_map(void) {
   cl_assert_equal_i(sum.map.size, size);
 }
 
+// The browser's orbit file, as its fixture: taken, and its time from its header
+void test_maps_session__fixture_orbits(void) {
+  const size_t size = prv_load("small.uepo", s_file, sizeof(s_file));
+  struct maps_store_summary sum;
+
+  cl_assert_equal_i(size, 64 + 2 * 32 * 72);
+  maps_proto_feed(&s_p, &s_usb.link, 0, true, false, s_buf,
+                  prv_begin(s_buf, MapsKind_Epo, s_file, size));
+  maps_proto_feed(&s_p, &s_usb.link, 0, true, false, s_buf, prv_data(s_buf, 0, s_file, 4096));
+  maps_proto_feed(&s_p, &s_usb.link, 0, true, false, s_buf,
+                  prv_data(s_buf, 4096, &s_file[4096], size - 4096));
+  maps_proto_idle(&s_p);
+  maps_proto_feed(&s_p, &s_usb.link, 0, true, false, s_buf,
+                  prv_frame(s_buf, MapsFrame_End, nullptr, 0U));
+  cl_assert_equal_i(prv_status(&s_usb, MapsFrame_Done), MapsStatus_Ok);
+  maps_store_get_summary(&sum);
+  cl_assert_equal_i(sum.epo.size, size);
+  cl_assert_equal_s(sum.epo.name, "Fixture EPO");
+  cl_assert_equal_i(sum.epo.count, 2);
+  cl_assert_equal_i(sum.epo.start_utc, 1795996800 - 18);
+  cl_assert_equal_i(sum.epo.end_utc, 1795996800 - 18 + 12 * 3600);
+}
+
 void test_maps_session__dropped_and_resumed(void) {
   const size_t size = prv_make_map(s_file, 20, 20, 400, 9, "Resumed");
   struct pbl_fs_file f;

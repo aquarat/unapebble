@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { dumpUmap, dumpUrte } from '../src/dump.js';
-import { session, sessionText, smallMap, smallRoute } from '../src/fixtures.js';
+import { session, sessionText, smallEpo, smallMap, smallRoute } from '../src/fixtures.js';
 import { decodeUmap } from '../src/umap.js';
 
 const DIR = join(import.meta.dirname, '../../../../tests/fixtures/maps');
@@ -27,6 +27,7 @@ describe('fixtures', () => {
     expect(text('small.urte.txt')).toBe(dumpUrte(urte));
     expect(read('session.bin')).toEqual(session(urte));
     expect(text('session.txt')).toBe(sessionText(session(urte)));
+    expect(read('small.uepo')).toEqual(smallEpo());
   });
 
   it('cover what the firmware tests need', () => {

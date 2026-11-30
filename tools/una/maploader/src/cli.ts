@@ -7,17 +7,19 @@
 //   convert --bbox minLon,minLat,maxLon,maxLat --name NAME -o out.umap
 //           [--buildings] [--gpx in.gpx -o-route out.urte] [--cache DIR]
 //   route   --gpx in.gpx -o out.urte [--name NAME]
+//   epo     --epo EPO.DAT -o out.uepo [--days 7] [--now UNIX_S]
 //   send    --tcp HOST:PORT FILE... [--line-max 128] [--pace-ms 20]
-//   delete  --tcp HOST:PORT map|route
+//   delete  --tcp HOST:PORT map|route|epo
 //   info    --tcp HOST:PORT
 //   stats   FILE.umap
-//   dump    FILE.umap|FILE.urte
+//   dump    FILE.umap|FILE.urte|FILE.uepo
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 import { buildMap, LEVELS, planLevels, plannedTiles, totalTiles } from './convert.js';
 import { dumpUmap, dumpUrte, formatStats, umapStats } from './dump.js';
+import { buildUepo, hourToUnix, parseEpo } from './epo.js';
 import type { BBox } from './mercator.js';
 import { tileCount } from './mercator.js';
 import { diskTileCache } from './node/cache.js';
@@ -112,7 +114,17 @@ function kindOf(file: Uint8Array, path: string): number {
   const magic = new TextDecoder().decode(file.subarray(0, 4));
   if (magic === 'UMAP') return Kind.Map;
   if (magic === 'URTE') return Kind.Route;
-  throw new Error(`${path}: not a .umap or .urte file`);
+  if (magic === 'UEPO') return Kind.Epo;
+  throw new Error(`${path}: not a .umap, .urte or .uepo file`);
+}
+
+async function epo(a: Args): Promise<void> {
+  const out = need(a, 'o');
+  const e = parseEpo(new Uint8Array(await readFile(need(a, 'epo'))));
+  const u = buildUepo(e, { nowS: Number(str(a, 'now') ?? Date.now() / 1000), days: Number(str(a, 'days') ?? 7) });
+  await writeFile(out, u.bytes);
+  const iso = (t: number) => new Date(t * 1000).toISOString();
+  console.log(`${out}: ${u.bytes.length} bytes, ${u.sets} sets of ${e.perSet}, ${iso(u.start)} to ${iso(u.end)}`);
 }
 
 async function withConsole<T>(a: Args, fn: (connect: () => Promise<Transport>) => Promise<T>): Promise<T> {
@@ -174,8 +186,8 @@ async function info(a: Args): Promise<void> {
 
 async function del(a: Args): Promise<void> {
   const what = a._[0];
-  const kind = what === 'map' ? Kind.Map : what === 'route' ? Kind.Route : 0;
-  if (!kind) throw new Error('delete --tcp HOST:PORT map|route');
+  const kind = what === 'map' ? Kind.Map : what === 'route' ? Kind.Route : what === 'epo' ? Kind.Epo : 0;
+  if (!kind) throw new Error('delete --tcp HOST:PORT map|route|epo');
   await withConsole(a, async (connect) => {
     const c = new MapsClient(await connect());
     await c.hello();
@@ -196,7 +208,14 @@ async function stats(a: Args): Promise<void> {
 async function dump(a: Args): Promise<void> {
   for (const path of a._) {
     const b = new Uint8Array(await readFile(path));
-    process.stdout.write(kindOf(b, path) === Kind.Map ? dumpUmap(b) : dumpUrte(b));
+    const kind = kindOf(b, path);
+    if (kind === Kind.Epo) {
+      const v = new DataView(b.buffer, b.byteOffset);
+      const first = v.getUint32(16, true);
+      const sets = v.getUint16(20, true);
+      const iso = (h: number) => new Date(hourToUnix(h) * 1000).toISOString();
+      console.log(`uepo size=${b.length} sets=${sets} per_set=${v.getUint16(22, true)} systems=${b[24]} ${iso(first)} to ${iso(first + sets * 6)}`);
+    } else process.stdout.write(kind === Kind.Map ? dumpUmap(b) : dumpUrte(b));
   }
 }
 
@@ -205,11 +224,12 @@ const USAGE = `unapebble map loader
   convert --bbox minLon,minLat,maxLon,maxLat --name NAME -o out.umap
           [--buildings] [--cache DIR] [--gpx in.gpx -o-route out.urte]
   route   --gpx in.gpx -o out.urte [--name NAME]
+  epo     --epo EPO.DAT -o out.uepo [--days 7] [--now UNIX_S]
   send    --tcp HOST:PORT FILE... [--line-max 128] [--pace-ms 20] [--verbose]
   info    --tcp HOST:PORT
-  delete  --tcp HOST:PORT map|route
+  delete  --tcp HOST:PORT map|route|epo
   stats   FILE.umap...
-  dump    FILE.umap|FILE.urte...
+  dump    FILE.umap|FILE.urte|FILE.uepo...
 
 Levels: ${LEVELS.map((l) => `z${l.z}`).join(', ')}. Tiles from OpenFreeMap (© OpenMapTiles, © OpenStreetMap contributors).`;
 
@@ -221,6 +241,8 @@ async function main(): Promise<void> {
       return convert(a);
     case 'route':
       return route(a);
+    case 'epo':
+      return epo(a);
     case 'send':
       return send(a);
     case 'info':

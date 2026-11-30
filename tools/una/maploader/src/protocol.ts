@@ -28,7 +28,7 @@ export const FRAME_NAMES: Record<number, string> = Object.fromEntries(
   Object.entries(Frame).map(([k, v]) => [v, k.toUpperCase()]),
 );
 
-export const Kind = { Map: 1, Route: 2 } as const;
+export const Kind = { Map: 1, Route: 2, Epo: 3 } as const;
 export type KindT = (typeof Kind)[keyof typeof Kind];
 
 export const Status = {
@@ -56,7 +56,7 @@ export const STATUS_TEXT: Record<number, string> = {
   7: 'no transfer in progress',
   8: 'wrong offset',
   9: 'larger than the watch takes',
-  10: 'not a map or route of a version the watch reads',
+  10: 'not a file of a kind and version the watch reads',
 };
 
 export const INFO_F_ALLOWED = 0x01;
@@ -129,6 +129,11 @@ export interface Info {
   mapCrc: number;
   routeSize: number;
   routeCrc: number;
+  /**
+   * Satellite orbit predictions: null when the watch's firmware takes none (an INFO of 32 bytes),
+   * else their size (0 for none), CRC and the Unix time they hold until.
+   */
+  epo: { size: number; crc: number; end: number } | null;
 }
 
 export function parseInfo(p: Uint8Array): Info {
@@ -149,26 +154,25 @@ export function parseInfo(p: Uint8Array): Info {
     mapCrc: r.u32(),
     routeSize: r.u32(),
     routeCrc: r.u32(),
+    epo: r.left >= 12 ? { size: r.u32(), crc: r.u32(), end: r.u32() } : null,
   };
 }
 
 export function encodeInfo(i: Info): Uint8Array {
-  return frame(
-    Frame.Info,
-    new ByteWriter(32)
-      .u8(i.version)
-      .u8(i.allowed ? INFO_F_ALLOWED : 0)
-      .u16(i.maxData)
-      .u16(i.window)
-      .u16(0)
-      .u32(i.largestMap)
-      .u32(i.free)
-      .u32(i.mapSize)
-      .u32(i.mapCrc)
-      .u32(i.routeSize)
-      .u32(i.routeCrc)
-      .finish(),
-  );
+  const w = new ByteWriter(44)
+    .u8(i.version)
+    .u8(i.allowed ? INFO_F_ALLOWED : 0)
+    .u16(i.maxData)
+    .u16(i.window)
+    .u16(0)
+    .u32(i.largestMap)
+    .u32(i.free)
+    .u32(i.mapSize)
+    .u32(i.mapCrc)
+    .u32(i.routeSize)
+    .u32(i.routeCrc);
+  if (i.epo) w.u32(i.epo.size).u32(i.epo.crc).u32(i.epo.end);
+  return frame(Frame.Info, w.finish());
 }
 
 /** A one-line description of a frame, for logs and the session fixture. */
