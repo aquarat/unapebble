@@ -719,6 +719,57 @@ checks; version 0, the 02BA01), C1 to C6 `0xa550 0x9ce9 0x6324 0x63c0 0x7d0c
 0x672b`; the eighth word, `0xAE`, gets no answer (a bus error). Indoors, at
 OSR 4096, three reads gave 102056, 102060 and 102058 Pa.
 
+#### 2.7.2 The PAH8316 (observed)
+
+PixArt's datasheet is not public, and the stock kernel drives the sensor only
+through PixArt's closed driver in UNA's `libuna_vendor.a`. What follows was
+observed at the bus: that driver was linked into a private tether experiment,
+never committed, and every register access it made went through hooks that
+recorded it (decisions 261130-104810-01 and -02). Nothing was disassembled.
+
+- **Power.** PF13 and PG10 high, 10 ms; at `0x40` on I2C2 the chip answers
+  with product ID `0x8311` (bank 0, `0x00`, two bytes, little endian).
+- **Banks.** A write to `0x7f` selects one of banks 0 to 5.
+- **Reset.** Bank 3: `0x0b` = `0x36`, `0x54` = `0x14` then `0x10`, `0x0b` =
+  `0x37`, `0x70` = `0x10`, 1 ms, `0x70` = `0x02`, 1 ms, `0x01` = 1, 3 ms,
+  `0x01` = 0, 15 ms. A stop writes bank 1 `0x00` = `0x98` and repeats the
+  reset up to `0x01` = 1, leaving the chip held.
+- **Profiles.** Each start is a reset, then about 330 writes over banks 1 to
+  5, ending with bank 0 `0x7e` = `0x80`, 1 ms, `0x07` = 1. Fourteen bank 4
+  registers (`0x00` to `0x28`) are read first and written back modified: they
+  read `0x96` on this watch, and the writes change only bits 5:4 for good
+  (with a temporary low nibble of 1). The tables are in
+  `drivers/hrm/pah8316_profiles.c`.
+
+  | Profile | Frame period (bank 0 `0x03`) | FIFO level (`0x35`) | Channels (tags) |
+  |---|---|---|---|
+  | Heart rate | 1600 / 32 kHz: 20 Hz | 40 entries | green on photodiodes 0 and 1 (`0x08`, `0x18`) |
+  | HRV | 1280: 25 Hz | 25 | green, photodiode 0 (`0x08`) |
+  | SpO2 | 1280: 25 Hz | 100 | LED slots 2, 3, 4, 5 (`0x1a`, `0x0b`, `0x1c`, `0x0d`) |
+
+  The vendor's documentation calls the SpO2 channels two red and two
+  infrared. Which slots are red is not confirmed: the driver takes 2 and 3
+  for red.
+- **Interrupt.** INT1 rises when the FIFO reaches its level, once a second in
+  every profile. The service, in bank 0: read `0x2f` (2 bytes) and `0x30`
+  (`0x08`: the FIFO), `0x38` (2 bytes, the touch detector's value: 530 to
+  590 with nothing on the sensor), `0x44` (2 bytes, the entries waiting);
+  write `0x7a` = 1, read the entries from `0x7b` in one transfer, write
+  `0x7a` = 0; write `0x2f` = 0 and `0x30` back to clear. PixArt's driver also
+  reads eight bytes at each of bank 2 `0x50`, `0x58`, `0x60`, `0x68`, `0x32`
+  and `0x3a`; ours does not.
+- **FIFO entries** are 5 bytes: the LED's DAC for that sample, the tag (bit 3
+  set, bit 4 the photodiode, bits 2:0 the LED slot), and a 24-bit count, little
+  endian. The chip sets the LED current itself: on the desk the DAC went from
+  255 to 93 within the first second (39 in the HRV profile) and then held,
+  with no register written from the host in 60 s. PixArt's driver hands on
+  `count * 256 / DAC`, exactly (2360 of 2360 samples), and so does ours.
+- **Touch.** In its auto mode PixArt's driver first runs a touch-only
+  profile (frame period 3200, 10 Hz) and starts the PPG on contact; ours
+  always runs the PPG while the HRM manager wants it. The touch value's
+  threshold for skin, and how the chip's exposure control behaves on a wrist,
+  have not been observed: that needs the watch worn.
+
 ---
 
 ## 3. Buses
