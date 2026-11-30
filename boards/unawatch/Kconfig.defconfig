@@ -70,3 +70,11 @@ config SERVICE_LOCATION
 
 config APP_SPORT
     default y if !BOARD_UNAWATCH_LAB
+
+# Heart rate straps for the Sport apps: the watch as their central, with the chip's stack, while
+# it stays the phone's peripheral (decision 261130-110613-02): two connections.
+config NIMBLE_BLE_MAX_CONNECTIONS
+    default 2 if NIMBLE_ACI_BLUENRG2
+
+config SERVICE_HR_STRAP
+    default y if NIMBLE_ACI_BLUENRG2 && APP_SPORT
