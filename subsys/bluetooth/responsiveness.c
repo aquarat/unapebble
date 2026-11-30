@@ -265,6 +265,11 @@ static struct conn *prv_find_or_add(uint16_t handle) {
     return nullptr;
   }
 
+  /* The watch as the central, to a sensor, sets the parameters itself. */
+  if (desc.role == BLE_GAP_ROLE_MASTER) {
+    return nullptr;
+  }
+
   *conn = (struct conn){
     .handle = handle,
     .connected_at = pbl_uptime_ticks(),

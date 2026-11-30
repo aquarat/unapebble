@@ -93,7 +93,11 @@ static void prv_spend_seconds(uint32_t seconds) {
 void test_responsiveness__initialize(void) {
   fake_rtc_init(0, 0);
   fake_work_cleanup();
-  s_desc = (struct ble_gap_conn_desc){.conn_handle = CONN_HANDLE, .conn_itvl = 24};
+  s_desc = (struct ble_gap_conn_desc){
+    .conn_handle = CONN_HANDLE,
+    .conn_itvl = 24,
+    .role = BLE_GAP_ROLE_SLAVE,
+  };
   s_num_requests = 0;
   s_request_rc = 0;
 
@@ -243,4 +247,15 @@ void test_responsiveness__requests_end_with_the_connection(void) {
 
   pbl_bt_responsiveness_request(CONN_HANDLE, &s_req, PBL_BT_RESPONSE_TIME_MIN, 30);
   cl_assert_equal_i(pbl_bt_responsiveness_get(CONN_HANDLE), PBL_BT_RESPONSE_TIME_MIN);
+}
+
+/* The watch as the central, to a sensor, sets the parameters itself: nothing is negotiated. */
+void test_responsiveness__a_central_link_is_left_alone(void) {
+  test_responsiveness__cleanup();
+  s_desc.role = BLE_GAP_ROLE_MASTER;
+  prv_connect();
+
+  pbl_bt_responsiveness_request(CONN_HANDLE, &s_req, PBL_BT_RESPONSE_TIME_MIN, 30);
+  prv_spend_seconds(5);
+  cl_assert_equal_i(s_num_requests, 0);
 }
