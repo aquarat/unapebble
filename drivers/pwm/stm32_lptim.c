@@ -33,8 +33,8 @@ static inline void prv_putreg(const struct pbl_pwm_stm32_lptim *lptim, uint32_t 
 
 // ARR and the compare values only take writes while the timer is enabled, and only one at a
 // time reaches the counter domain
-static int prv_write_sync(const struct pbl_pwm_stm32_lptim *lptim, uint32_t offset,
-                          uint32_t value, uint32_t ok) {
+static int prv_write_sync(const struct pbl_pwm_stm32_lptim *lptim, uint32_t offset, uint32_t value,
+                          uint32_t ok) {
   prv_putreg(lptim, STM32_LPTIM_ICR_OFFSET, ok);
   prv_putreg(lptim, offset, value);
 
@@ -44,9 +44,8 @@ static int prv_write_sync(const struct pbl_pwm_stm32_lptim *lptim, uint32_t offs
 
 static int prv_set_compare(const struct pbl_pwm_stm32_lptim *lptim, uint8_t channel,
                            uint32_t duty) {
-  return (channel == 0U)
-             ? prv_write_sync(lptim, STM32_LPTIM_CMP_OFFSET, duty, LPTIM_ISR_CMPOK)
-             : prv_write_sync(lptim, STM32_LPTIM_CCR2_OFFSET, duty, LPTIM_ISR_CMP2OK);
+  return (channel == 0U) ? prv_write_sync(lptim, STM32_LPTIM_CMP_OFFSET, duty, LPTIM_ISR_CMPOK)
+                         : prv_write_sync(lptim, STM32_LPTIM_CCR2_OFFSET, duty, LPTIM_ISR_CMP2OK);
 }
 
 static int prv_apply(const struct pbl_pwm_controller *ctrl, uint8_t channel,
@@ -80,8 +79,8 @@ static int prv_apply(const struct pbl_pwm_controller *ctrl, uint8_t channel,
     return ret;
   }
 
-  period = (uint32_t)PBL_MIN(((uint64_t)state->period * freq) / PBL_NSEC_PER_SEC,
-                             LPTIM_ARR_MASK + 1ULL);
+  period =
+      (uint32_t)PBL_MIN(((uint64_t)state->period * freq) / PBL_NSEC_PER_SEC, LPTIM_ARR_MASK + 1ULL);
   if (period < 2U) {
     return -EINVAL;
   }
@@ -91,9 +90,8 @@ static int prv_apply(const struct pbl_pwm_controller *ctrl, uint8_t channel,
   // In PWM mode the output toggles at the compare value and again at the end of the period: it
   // is low up to the compare value with CCP clear, and high with CCP set
   cfg = LPTIM_CCMR1_CCE(channel) |
-        ((state->polarity == PBL_PWM_POLARITY_NORMAL)
-             ? PBL_FIELD_PREP(LPTIM_CCMR1_CCP(channel), 1U)
-             : 0U);
+        ((state->polarity == PBL_PWM_POLARITY_NORMAL) ? PBL_FIELD_PREP(LPTIM_CCMR1_CCP(channel), 1U)
+                                                      : 0U);
 
   if ((prv_getreg(lptim, STM32_LPTIM_CR_OFFSET) & LPTIM_CR_ENABLE) != 0U &&
       (ccmr1 & ch_mask) == cfg && prv_getreg(lptim, STM32_LPTIM_ARR_OFFSET) == period - 1U) {

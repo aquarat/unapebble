@@ -7,7 +7,6 @@
 // the registers as the stub does. Calls of code and flashing are the stub's alone.
 
 #include "dev_usb_private.h"
-
 #include "port.h"
 #include "tether_proto.h"
 

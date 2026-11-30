@@ -19,27 +19,27 @@ PBL_LOG_MODULE_DECLARE(driver_vibe, CONFIG_DRIVER_VIBE_LOG_LEVEL);
  * Registers as the UNA Watch firmware uses them (una-kernel-public
  * Software/Libs/Header/Hardware/DRV2625.hpp:218-350, Source/Hardware/DRV2625.cpp).
  */
-#define DRV2625_ID               0x00
-#define DRV2625_ID_REV_MASK      PBL_GENMASK(3, 0)
-#define DRV2625_ID_CHIPID_MASK   PBL_GENMASK(7, 4)
-#define DRV2625_MODE             0x07
-#define DRV2625_MODE_MODE_MASK   PBL_GENMASK(1, 0)
-#define DRV2625_MODE_RTP         0x0U
-#define DRV2625_MODE_TRIG_MASK   PBL_GENMASK(3, 2)
-#define DRV2625_CTRL             0x08
-#define DRV2625_CTRL_BRK_STBY    PBL_BIT(3)
-#define DRV2625_CTRL_OPEN_LOOP   PBL_BIT(6)
-#define DRV2625_CTRL_LRA         PBL_BIT(7)
-#define DRV2625_GO               0x0C
-#define DRV2625_GO_GO            PBL_BIT(0)
-#define DRV2625_LIB              0x0D
-#define DRV2625_LIB_SEL_ERM      PBL_BIT(6)
-#define DRV2625_RTP_INPUT        0x0E
-#define DRV2625_RATED_VOLTAGE    0x1F
-#define DRV2625_OD_CLAMP         0x20
-#define DRV2625_LOOP             0x23
-#define DRV2625_LOOP_GAIN_MASK   PBL_GENMASK(3, 2)
-#define DRV2625_LOOP_BRAKE_MASK  PBL_GENMASK(6, 4)
+#define DRV2625_ID              0x00
+#define DRV2625_ID_REV_MASK     PBL_GENMASK(3, 0)
+#define DRV2625_ID_CHIPID_MASK  PBL_GENMASK(7, 4)
+#define DRV2625_MODE            0x07
+#define DRV2625_MODE_MODE_MASK  PBL_GENMASK(1, 0)
+#define DRV2625_MODE_RTP        0x0U
+#define DRV2625_MODE_TRIG_MASK  PBL_GENMASK(3, 2)
+#define DRV2625_CTRL            0x08
+#define DRV2625_CTRL_BRK_STBY   PBL_BIT(3)
+#define DRV2625_CTRL_OPEN_LOOP  PBL_BIT(6)
+#define DRV2625_CTRL_LRA        PBL_BIT(7)
+#define DRV2625_GO              0x0C
+#define DRV2625_GO_GO           PBL_BIT(0)
+#define DRV2625_LIB             0x0D
+#define DRV2625_LIB_SEL_ERM     PBL_BIT(6)
+#define DRV2625_RTP_INPUT       0x0E
+#define DRV2625_RATED_VOLTAGE   0x1F
+#define DRV2625_OD_CLAMP        0x20
+#define DRV2625_LOOP            0x23
+#define DRV2625_LOOP_GAIN_MASK  PBL_GENMASK(3, 2)
+#define DRV2625_LOOP_BRAKE_MASK PBL_GENMASK(6, 4)
 
 // What the UNA firmware checks (Source/Components/Vibro.cpp:57-94; DRV2625.hpp:34-35)
 #define DRV2625_CHIPID 1U
@@ -106,9 +106,9 @@ static int prv_init(const struct pbl_vibe *vibe) {
     ret = prv_write(dev, DRV2625_CTRL, DRV2625_CTRL_OPEN_LOOP | DRV2625_CTRL_BRK_STBY);
   }
   if (ret == 0) {
-    ret = prv_update(dev, DRV2625_LOOP, DRV2625_LOOP_BRAKE_MASK | DRV2625_LOOP_GAIN_MASK,
-                     PBL_FIELD_PREP(DRV2625_LOOP_BRAKE_MASK, 3U) |
-                         PBL_FIELD_PREP(DRV2625_LOOP_GAIN_MASK, 2U));
+    ret = prv_update(
+        dev, DRV2625_LOOP, DRV2625_LOOP_BRAKE_MASK | DRV2625_LOOP_GAIN_MASK,
+        PBL_FIELD_PREP(DRV2625_LOOP_BRAKE_MASK, 3U) | PBL_FIELD_PREP(DRV2625_LOOP_GAIN_MASK, 2U));
   }
   if (ret == 0) {
     ret = prv_write(dev, DRV2625_RATED_VOLTAGE, dev->rated_voltage);

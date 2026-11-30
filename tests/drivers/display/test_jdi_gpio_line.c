@@ -1,12 +1,12 @@
 /* SPDX-FileCopyrightText: 2026 The unapebble authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <clar.h>
+#include "jdi_gpio_line.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#include "jdi_gpio_line.h"
+#include <clar.h>
 
 // The UNA Watch: a 240 x 240 panel turned a quarter, the 260 x 260 gabbro framebuffer around it,
 // the data pins on PE0, PE8, PE2, PE10, PE4 and PE12 (R1, R2, G1, G2, B1, B2)
@@ -50,8 +50,8 @@ static uint8_t prv_to_abgr(uint8_t argb) {
 }
 
 static void prv_check_line(uint16_t rotation, uint16_t line, const uint8_t *una_line) {
-  const struct jdi_gpio_src src = jdi_gpio_line_src(rotation, PANEL, PANEL, FB, MARGIN, MARGIN,
-                                                    line);
+  const struct jdi_gpio_src src =
+      jdi_gpio_line_src(rotation, PANEL, PANEL, FB, MARGIN, MARGIN, line);
   uint32_t msb[WORDS];
   uint32_t lsb[WORDS];
 

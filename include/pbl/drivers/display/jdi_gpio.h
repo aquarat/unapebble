@@ -91,7 +91,7 @@ struct pbl_display_jdi_gpio {
 extern const struct pbl_display_ops pbl_display_jdi_gpio_ops;
 
 #define PBL_DISPLAY_JDI_GPIO_SIDE(_size, _hactive, _vactive, _rotation, _turned) \
-  (((_size) != 0) ? (_size)                                                      \
+  (((_size) != 0)                                                 ? (_size)      \
    : ((((_rotation) == 90) || ((_rotation) == 270)) == (_turned)) ? (_hactive)   \
                                                                   : (_vactive))
 /** @endcond */
@@ -116,31 +116,31 @@ extern const struct pbl_display_ops pbl_display_jdi_gpio_ops;
  * @param _hck HCK pin.
  * @param ... R1, R2, G1, G2, B1 and B2 pins.
  */
-#define PBL_DISPLAY_JDI_GPIO_DEFINE(sym, _name, _panel, _hactive, _vactive, _rotation,              \
-                                    _round_mask, _width, _height, _vst, _vck, _enb, _xrst, _hst,    \
-                                    _hck, ...)                                                      \
+#define PBL_DISPLAY_JDI_GPIO_DEFINE(sym, _name, _panel, _hactive, _vactive, _rotation,             \
+                                    _round_mask, _width, _height, _vst, _vck, _enb, _xrst, _hst,   \
+                                    _hck, ...)                                                     \
   static_assert((_rotation) == 0 || (_rotation) == 90 || (_rotation) == 180 || (_rotation) == 270, \
-                "rotation of 0, 90, 180 or 270 degrees");                                           \
-  static_assert(((_hactive) % 2) == 0, "pixels go in pairs");                                       \
-  PBL_DISPLAY_STATE_DEFINE(sym);                                                                    \
-  PBL_THREAD_STACK_DEFINE(sym##_stack, CONFIG_DISPLAY_JDI_GPIO_THREAD_STACK_SIZE);                  \
-  static uint32_t sym##_planes[2][(_hactive) / 2];                                                  \
-  static struct pbl_display_jdi_gpio_state sym##_jdi_state = {                                      \
-    .msb = sym##_planes[0],                                                                         \
-    .lsb = sym##_planes[1],                                                                         \
-  };                                                                                                \
-  static uint8_t                                                                                    \
-      sym##_fb_mask[PBL_DISPLAY_JDI_GPIO_SIDE(_height, _hactive, _vactive, _rotation, true) / 2];   \
-  PBL_DEVICE_INSTANCE(sym, struct pbl_display_jdi_gpio, struct pbl_display, disp){                  \
-    .disp = PBL_DISPLAY_INIT(                                                                       \
-        sym, _name, nullptr, &pbl_display_jdi_gpio_ops,                                             \
-        PBL_DISPLAY_JDI_GPIO_SIDE(_width, _hactive, _vactive, _rotation, false),                    \
-        PBL_DISPLAY_JDI_GPIO_SIDE(_height, _hactive, _vactive, _rotation, true),                    \
-        PBL_DISPLAY_FORMAT_ARGB2222, false, .round_mask = sym##_fb_mask),                           \
-    .state = &sym##_jdi_state, .panel = (_panel), .panel_mask = (_round_mask),                      \
-    .fb_mask = sym##_fb_mask, .hactive = (_hactive), .vactive = (_vactive),                         \
-    .rotation = (_rotation), .vst = _vst, .vck = _vck, .enb = _enb, .xrst = _xrst, .hst = _hst,     \
-    .hck = _hck, .data = {__VA_ARGS__}, .stack = sym##_stack, .stack_size = sizeof(sym##_stack),    \
+                "rotation of 0, 90, 180 or 270 degrees");                                          \
+  static_assert(((_hactive) % 2) == 0, "pixels go in pairs");                                      \
+  PBL_DISPLAY_STATE_DEFINE(sym);                                                                   \
+  PBL_THREAD_STACK_DEFINE(sym##_stack, CONFIG_DISPLAY_JDI_GPIO_THREAD_STACK_SIZE);                 \
+  static uint32_t sym##_planes[2][(_hactive) / 2];                                                 \
+  static struct pbl_display_jdi_gpio_state sym##_jdi_state = {                                     \
+    .msb = sym##_planes[0],                                                                        \
+    .lsb = sym##_planes[1],                                                                        \
+  };                                                                                               \
+  static uint8_t                                                                                   \
+      sym##_fb_mask[PBL_DISPLAY_JDI_GPIO_SIDE(_height, _hactive, _vactive, _rotation, true) / 2];  \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_display_jdi_gpio, struct pbl_display, disp) {                \
+    .disp =                                                                                        \
+        PBL_DISPLAY_INIT(sym, _name, nullptr, &pbl_display_jdi_gpio_ops,                           \
+                         PBL_DISPLAY_JDI_GPIO_SIDE(_width, _hactive, _vactive, _rotation, false),  \
+                         PBL_DISPLAY_JDI_GPIO_SIDE(_height, _hactive, _vactive, _rotation, true),  \
+                         PBL_DISPLAY_FORMAT_ARGB2222, false, .round_mask = sym##_fb_mask),         \
+    .state = &sym##_jdi_state, .panel = (_panel), .panel_mask = (_round_mask),                     \
+    .fb_mask = sym##_fb_mask, .hactive = (_hactive), .vactive = (_vactive),                        \
+    .rotation = (_rotation), .vst = _vst, .vck = _vck, .enb = _enb, .xrst = _xrst, .hst = _hst,    \
+    .hck = _hck, .data = {__VA_ARGS__}, .stack = sym##_stack, .stack_size = sizeof(sym##_stack),   \
   }
 
 /** @} */

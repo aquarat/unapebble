@@ -290,8 +290,8 @@ static void prv_fault(enum pbl_fault_reason reason, uint32_t *frame, uint32_t ex
 }
 
 // Faults from stacking or unstacking leave no frame to resume
-#define CFSR_STACKING_ERRORS                                                                   \
-  (ARM_SCB_CFSR_MSTKERR | (1UL << 3) /* MUNSTKERR */ | (1UL << 11) /* UNSTKERR */ |            \
+#define CFSR_STACKING_ERRORS                                                        \
+  (ARM_SCB_CFSR_MSTKERR | (1UL << 3) /* MUNSTKERR */ | (1UL << 11) /* UNSTKERR */ | \
    (1UL << 12) /* STKERR */ | ARM_SCB_CFSR_STKOF)
 
 // A fault the code that caused it expects, as a probe of an address: it resumes there

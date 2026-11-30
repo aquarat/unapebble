@@ -158,7 +158,6 @@ static void prv_hexdump(const uint8_t *buf, uint32_t n) {
 
 static uint8_t s_block[512];
 
-
 #define STA_TXUNDERR (1U << 4)
 
 static uint32_t prv_us(void) {
@@ -237,8 +236,8 @@ static uint32_t prv_write(uint32_t index, uint32_t arg, const uint8_t *buf, uint
   return 0U;
 }
 
-static void prv_test(const char *name, uint32_t sector, uint32_t blocks, bool use23,
-                     bool reliable, uint8_t seed) {
+static void prv_test(const char *name, uint32_t sector, uint32_t blocks, bool use23, bool reliable,
+                     uint8_t seed) {
   uint32_t r1 = 0U, us = 0U, err;
 
   if (!tether_emmc_write_allowed(sector, blocks)) {
@@ -364,10 +363,12 @@ static uint32_t prv_run(const uint32_t *args, uint32_t nargs) {
           s_block[166], s_block[167], s_block[222]);
   tprintf("  USER_WP[171] %02x BOOT_WP[173] %02x ERASE_GRP_DEF[175] %02x PART_CFG[179] %02x\n",
           s_block[171], s_block[172 + 1], s_block[175], s_block[179]);
-  tprintf("  PARTITION_SETTING_COMPLETED[155] %02x CACHE_CTRL[33] %02x CACHE_SIZE %02x%02x%02x%02x\n",
-          s_block[155], s_block[33], s_block[252], s_block[251], s_block[250], s_block[249]);
-  tprintf("  HS_TIMING[185] %02x BUS_WIDTH[183] %02x DEVICE_TYPE[196] %02x DRIVER_STRENGTH[197] %02x\n",
-          s_block[185], s_block[183], s_block[196], s_block[197]);
+  tprintf(
+      "  PARTITION_SETTING_COMPLETED[155] %02x CACHE_CTRL[33] %02x CACHE_SIZE %02x%02x%02x%02x\n",
+      s_block[155], s_block[33], s_block[252], s_block[251], s_block[250], s_block[249]);
+  tprintf(
+      "  HS_TIMING[185] %02x BUS_WIDTH[183] %02x DEVICE_TYPE[196] %02x DRIVER_STRENGTH[197] %02x\n",
+      s_block[185], s_block[183], s_block[196], s_block[197]);
   prv_print_status("selected", prv_status());
 
   if (mode & 1U) {

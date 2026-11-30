@@ -281,8 +281,7 @@ static int prv_cmd(const char *name, uint16_t op, const uint8_t *par, uint8_t le
     if (!s_quiet) {
       prv_dump("<", s_pkt, (uint32_t)n);
     }
-    if (n >= 7 && s_pkt[0] == 0x04U && s_pkt[1] == 0x0eU &&
-        (s_pkt[4] | (s_pkt[5] << 8)) == op) {
+    if (n >= 7 && s_pkt[0] == 0x04U && s_pkt[1] == 0x0eU && (s_pkt[4] | (s_pkt[5] << 8)) == op) {
       if (ret != NULL) {
         *ret_len = (uint32_t)n - 6U;
         for (int i = 6; i < n; i++) {
@@ -291,8 +290,7 @@ static int prv_cmd(const char *name, uint16_t op, const uint8_t *par, uint8_t le
       }
       return s_pkt[6];
     }
-    if (n >= 7 && s_pkt[0] == 0x04U && s_pkt[1] == 0x0fU &&
-        (s_pkt[5] | (s_pkt[6] << 8)) == op) {
+    if (n >= 7 && s_pkt[0] == 0x04U && s_pkt[1] == 0x0fU && (s_pkt[5] | (s_pkt[6] << 8)) == op) {
       return s_pkt[3];
     }
   }
@@ -387,8 +385,11 @@ static void prv_aci_versions(void) {
   static const struct {
     uint8_t off;
     const char *name;
-  } s_cfg[] = {{0x00U, "public address"}, {0x80U, "static random address"},
-               {0x2cU, "link layer only"}};
+  } s_cfg[] = {
+    {0x00U, "public address"},
+    {0x80U, "static random address"},
+    {0x2cU, "link layer only"}
+  };
   for (unsigned i = 0U; i < sizeof(s_cfg) / sizeof(s_cfg[0]); i++) {
     tprintf("  config data %02x, %s:\n", s_cfg[i].off, s_cfg[i].name);
     (void)prv_cmd("aci_hal_read_config_data", 0xfc0dU, &s_cfg[i].off, 1U, r, &n);
@@ -429,10 +430,9 @@ static void prv_advertise(uint32_t seconds) {
   /* 100 ms, ADV_NONCONN_IND, public address, all channels */
   static const uint8_t s_par[15] = {0xa0, 0x00, 0xa0, 0x00, 0x03, 0x00, 0x00, 0,
                                     0,    0,    0,    0,    0,    0x07, 0x00};
-  static const uint8_t s_data[32] = {
-    17U,  0x02, 0x01, 0x04, 0x0f, 0x09, 'u', 'n', 'a', 'p', 'e', 'b',
-    'b',  'l',  'e',  '-',  't',  'e',  's', 't', 0,   0,   0,   0,
-    0,    0,    0,    0,    0,    0,    0,   0};
+  static const uint8_t s_data[32] = {17U, 0x02, 0x01, 0x04, 0x0f, 0x09, 'u', 'n', 'a', 'p', 'e',
+                                     'b', 'b',  'l',  'e',  '-',  't',  'e', 's', 't', 0,   0,
+                                     0,   0,    0,    0,    0,    0,    0,   0,   0,   0};
   static const uint8_t s_on = 1U;
   static const uint8_t s_off = 0U;
   tprintf("advertising for %lu s\n", (unsigned long)seconds);
@@ -453,7 +453,6 @@ static void prv_advertise(uint32_t seconds) {
   }
   tprintf("  status %d\n", prv_cmd("hci_le_set_advertise_enable", 0x200aU, &s_off, 1U, r, &n));
 }
-
 
 static void prv_lines_released(bool keep_cs) {
   prv_analog(SCK_PORT, SCK_PIN);
@@ -514,11 +513,11 @@ static void prv_put_le32(uint8_t *p, uint32_t v) {
   p[3] = (uint8_t)(v >> 24);
 }
 
-#define FLASH_DTM   0x10042000U
-#define FLASH_END   0x10080000U
-#define FLASH_NVM   0x1007f000U
-#define FLASH_PAGE  0x800U
-#define READ_BLOCK  64U
+#define FLASH_DTM  0x10042000U
+#define FLASH_END  0x10080000U
+#define FLASH_NVM  0x1007f000U
+#define FLASH_PAGE 0x800U
+#define READ_BLOCK 64U
 
 static int prv_enter_updater(void);
 
@@ -654,8 +653,11 @@ static int prv_start_io3_high(uint32_t pull, uint32_t hold_ms) {
     }
   }
   tprintf("  %s for %lu ms: IRQ %s after %lu ms, reason %d\n",
-          pull == 1U ? "MISO pulled up" : pull == 2U ? "MISO driven high" : "MOSI driven high", (unsigned long)hold_ms,
-          up ? "high" : "never high", (unsigned long)(tether->millis() - t0), reason);
+          pull == 1U   ? "MISO pulled up"
+          : pull == 2U ? "MISO driven high"
+                       : "MOSI driven high",
+          (unsigned long)hold_ms, up ? "high" : "never high",
+          (unsigned long)(tether->millis() - t0), reason);
   return reason;
 }
 
@@ -709,7 +711,8 @@ static void prv_checks(void) {
   s_reset_ms = 5U;
   prv_reset();
   const uint8_t reason = s_pkt[5];
-  tprintf("  reason %u: %s\n", reason, reason == 4U ? "updater, by the boot pin" : "not the updater");
+  tprintf("  reason %u: %s\n", reason,
+          reason == 4U ? "updater, by the boot pin" : "not the updater");
   if (reason != 4U) {
     s_errors++;
   }
@@ -801,8 +804,8 @@ static void prv_write_pages(const volatile uint32_t *t, bool official) {
       if (st != 0) {
         s_quiet = false;
         s_errors++;
-        tprintf("  program %08lx: status %d; stopping, in the updater\n",
-                (unsigned long)(a + off), st);
+        tprintf("  program %08lx: status %d; stopping, in the updater\n", (unsigned long)(a + off),
+                st);
         return;
       }
     }
@@ -925,10 +928,9 @@ uint32_t blob_main(const uint32_t *args, uint32_t nargs) {
   prv_save(&s_save[4], IRQ_PORT, IRQ_PIN);
   prv_save(&s_save[5], RST_PORT, RST_PIN);
   const bool was_in_reset = s_save[5].moder == 1U && s_save[5].odr == 0U;
-  tprintf("bluenrg2 mode %lu: RESET was %s (mode %lu, level %lu), IRQ %lu\n",
-          (unsigned long)mode, was_in_reset ? "held low" : "not driven low",
-          (unsigned long)s_save[5].moder, (unsigned long)prv_get(RST_PORT, RST_PIN),
-          (unsigned long)prv_irq());
+  tprintf("bluenrg2 mode %lu: RESET was %s (mode %lu, level %lu), IRQ %lu\n", (unsigned long)mode,
+          was_in_reset ? "held low" : "not driven low", (unsigned long)s_save[5].moder,
+          (unsigned long)prv_get(RST_PORT, RST_PIN), (unsigned long)prv_irq());
 
   prv_out(CS_PORT, CS_PIN, false, 1U);
   prv_out(SCK_PORT, SCK_PIN, false, 0U);

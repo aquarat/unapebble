@@ -89,6 +89,9 @@ class Console:
         self.read_for(0.2)
         self.t.write(b"\x03")
         _, ok = self.read_until(re.compile(re.escape(PROMPT) + r"$"), timeout)
+        if ok:
+            # A shell that wakes up prompts before it answers the Ctrl-C: take both
+            self.read_for(0.2)
         return ok
 
     def run(self, command, timeout=10.0):

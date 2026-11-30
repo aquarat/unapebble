@@ -89,8 +89,7 @@ static int prv_program(struct ecc_nor *nor, struct ecc_nor_slot *slot, uint32_t 
 
 // Erases the page and programs it again: every word the flash held, and the pending words that
 // are due; the others stay pending, on an erased page
-static int prv_rewrite(struct ecc_nor *nor, struct ecc_nor_slot *slot, uint32_t now_ms,
-                       bool all) {
+static int prv_rewrite(struct ecc_nor *nor, struct ecc_nor_slot *slot, uint32_t now_ms, bool all) {
   uint32_t in_flash[ECC_NOR_PAGE_WORDS / 32U] = {};
   uint8_t word[ECC_NOR_WORD_SIZE];
   int ret;

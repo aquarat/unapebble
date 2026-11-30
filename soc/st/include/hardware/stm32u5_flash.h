@@ -31,8 +31,8 @@
 #define FLASH_NSSR_OPTWERR PBL_BIT(13)
 #define FLASH_NSSR_BSY     PBL_BIT(16)
 #define FLASH_NSSR_WDW     PBL_BIT(17)
-#define FLASH_NSSR_ERRORS                                                                    \
-  (FLASH_NSSR_OPERR | FLASH_NSSR_PROGERR | FLASH_NSSR_WRPERR | FLASH_NSSR_PGAERR |            \
+#define FLASH_NSSR_ERRORS                                                          \
+  (FLASH_NSSR_OPERR | FLASH_NSSR_PROGERR | FLASH_NSSR_WRPERR | FLASH_NSSR_PGAERR | \
    FLASH_NSSR_SIZERR | FLASH_NSSR_PGSERR | FLASH_NSSR_OPTWERR)
 
 #define FLASH_NSCR_PG       PBL_BIT(0)

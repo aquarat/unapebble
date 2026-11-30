@@ -399,6 +399,8 @@ class FakeShell(threading.Thread):
             if not self.active:
                 self.active = True
                 self.out(b"\r\npebble> ")
+                # The reader may see this prompt on its own, before the next
+                time.sleep(0.05)
             c = data
             if c == b"\x03":
                 self.line = b""
@@ -429,8 +431,13 @@ class Console(unittest.TestCase):
         self.con = console.Console(tether.PipeTransport(from_shell_r, to_shell_w, "shell"))
 
     def tearDown(self):
+        # The shell stops at the end of its input, and must be gone before the
+        # next test's pipes get its descriptor numbers
         self.shell.stop = True
-        for fd in self.fds:
+        os.close(self.fds[1])
+        self.shell.join(5)
+        self.assertFalse(self.shell.is_alive())
+        for fd in (self.fds[0], self.fds[2], self.fds[3]):
             os.close(fd)
 
     def test_command(self):

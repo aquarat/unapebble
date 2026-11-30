@@ -230,8 +230,7 @@ static int prv_write(const struct pbl_flash *flash, uint32_t addr, const void *b
   }
 
   ret = ecc_nor_write(u5->nor, addr, buf, len, prv_now_ms());
-  if (ret != 0 || pbl_flash_in_coredump(flash) ||
-      pbl_delayed_work_is_pending(&u5->state->flush)) {
+  if (ret != 0 || pbl_flash_in_coredump(flash) || pbl_delayed_work_is_pending(&u5->state->flush)) {
     return ret;
   }
 

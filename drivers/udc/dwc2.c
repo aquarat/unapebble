@@ -875,8 +875,9 @@ static int prv_hsphy_on(const struct pbl_udc_dwc2 *d) {
   pbl_modifyl(0U, STM32U5_PWR_SVMCR_USV, d->pwr + STM32U5_PWR_SVMCR);
   pbl_modifyl(0U, STM32U5_PWR_VOSR_USBPWREN | STM32U5_PWR_VOSR_USBBOOSTEN,
               d->pwr + STM32U5_PWR_VOSR);
-  (void)PBL_POLL_BUSY_US((pbl_readl(d->pwr + STM32U5_PWR_VOSR) & STM32U5_PWR_VOSR_USBBOOSTRDY) != 0U,
-                         10U, HSPHY_SUPPLY_TIMEOUT_US);
+  (void)PBL_POLL_BUSY_US(
+      (pbl_readl(d->pwr + STM32U5_PWR_VOSR) & STM32U5_PWR_VOSR_USBBOOSTRDY) != 0U, 10U,
+      HSPHY_SUPPLY_TIMEOUT_US);
   pbl_busy_wait_us(HSPHY_SUPPLY_SETTLE_US);
   pbl_modifyl(0U, STM32U5_OTGHSPHYCR_EN, d->syscfg + STM32U5_SYSCFG_OTGHSPHYCR);
   pbl_busy_wait_us(HSPHY_PLL_US);
@@ -1014,36 +1015,35 @@ static const struct pbl_udc_ops s_ops = {
   .ep_queue = prv_ep_queue,
 };
 
-#define PBL_UDC_DWC2_DEFINE(sym, _name, _base, _irq, _quirks, _clk, _phy_clk, _ulpi, _utmi_clk, \
-                            _rst, _syscfg, _syscfg_clk, _pwr, _supply, _pinctrl, _rx_fifo,     \
-                            _tx0_fifo, ...)                                                    \
-  PBL_UDC_STATE_DEFINE(sym);                                                                  \
-  static struct pbl_udc_dwc2_state sym##_dwc2_state;                                          \
-  static const struct pbl_pinctrl sym##_dwc2_pins = PBL_PINCTRL(_pinctrl, nullptr, 0);        \
-  PBL_DEVICE_INSTANCE(sym, struct pbl_udc_dwc2, struct pbl_udc, udc){                         \
-    .udc = PBL_UDC_INIT(sym, _name, nullptr, &s_ops,                                          \
-                        1U + PBL_ARRAY_SIZE(((const uint16_t[]){__VA_ARGS__})),               \
-                        ((_ulpi) || ((_quirks) & DWC2_STM32U5_HSPHY) != 0U)                   \
-                            ? PBL_UDC_SPEED_HIGH                                              \
-                            : PBL_UDC_SPEED_FULL,                                             \
-                        0U),                                                                  \
-    .base = (_base),                                                                          \
-    .irq = (_irq),                                                                            \
-    .quirks = (_quirks),                                                                      \
-    .clk = _clk,                                                                              \
-    .phy_clk = _phy_clk,                                                                      \
-    .ulpi = (_ulpi),                                                                          \
-    .utmi_clk = _utmi_clk,                                                                    \
-    .rst = _rst,                                                                              \
-    .syscfg = (_syscfg),                                                                      \
-    .syscfg_clk = _syscfg_clk,                                                                \
-    .pwr = (_pwr),                                                                            \
-    .supply = (_supply),                                                                      \
-    .pinctrl = &sym##_dwc2_pins,                                                              \
-    .rx_fifo = (_rx_fifo),                                                                    \
-    .tx_fifo = {_tx0_fifo, __VA_ARGS__},                                                      \
-    .state = &sym##_dwc2_state,                                                               \
-  };                                                                                          \
+#define PBL_UDC_DWC2_DEFINE(sym, _name, _base, _irq, _quirks, _clk, _phy_clk, _ulpi, _utmi_clk,   \
+                            _rst, _syscfg, _syscfg_clk, _pwr, _supply, _pinctrl, _rx_fifo,        \
+                            _tx0_fifo, ...)                                                       \
+  PBL_UDC_STATE_DEFINE(sym);                                                                      \
+  static struct pbl_udc_dwc2_state sym##_dwc2_state;                                              \
+  static const struct pbl_pinctrl sym##_dwc2_pins = PBL_PINCTRL(_pinctrl, nullptr, 0);            \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_udc_dwc2, struct pbl_udc, udc){                             \
+    .udc = PBL_UDC_INIT(sym, _name, nullptr, &s_ops,                                              \
+                        1U + PBL_ARRAY_SIZE(((const uint16_t[]){__VA_ARGS__})),                   \
+                        ((_ulpi) || ((_quirks) & DWC2_STM32U5_HSPHY) != 0U) ? PBL_UDC_SPEED_HIGH  \
+                                                                            : PBL_UDC_SPEED_FULL, \
+                        0U),                                                                      \
+    .base = (_base),                                                                              \
+    .irq = (_irq),                                                                                \
+    .quirks = (_quirks),                                                                          \
+    .clk = _clk,                                                                                  \
+    .phy_clk = _phy_clk,                                                                          \
+    .ulpi = (_ulpi),                                                                              \
+    .utmi_clk = _utmi_clk,                                                                        \
+    .rst = _rst,                                                                                  \
+    .syscfg = (_syscfg),                                                                          \
+    .syscfg_clk = _syscfg_clk,                                                                    \
+    .pwr = (_pwr),                                                                                \
+    .supply = (_supply),                                                                          \
+    .pinctrl = &sym##_dwc2_pins,                                                                  \
+    .rx_fifo = (_rx_fifo),                                                                        \
+    .tx_fifo = {_tx0_fifo, __VA_ARGS__},                                                          \
+    .state = &sym##_dwc2_state,                                                                   \
+  };                                                                                              \
   PBL_IRQ_CONNECT_NUM(_irq, CONFIG_UDC_DWC2_IRQ_PRIO, prv_isr, &sym##_inst, 0)
 
 #include PBL_DT_INSTANCES(dwc2)

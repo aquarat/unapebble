@@ -84,8 +84,7 @@ void ecc_nor_init(struct ecc_nor *nor, const struct ecc_nor_hw *hw, void *ctx);
 void ecc_nor_read(struct ecc_nor *nor, uint32_t addr, void *buf, size_t len);
 
 /** Clear the bits of @p buf that are clear at @p addr. Returns 0 or a negative errno. */
-int ecc_nor_write(struct ecc_nor *nor, uint32_t addr, const void *buf, size_t len,
-                  uint32_t now_ms);
+int ecc_nor_write(struct ecc_nor *nor, uint32_t addr, const void *buf, size_t len, uint32_t now_ms);
 
 /**
  * Erase @p len bytes at @p addr, both multiples of ECC_NOR_WORD_SIZE. Returns 0 or a negative
