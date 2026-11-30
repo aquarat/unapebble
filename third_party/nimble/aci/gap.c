@@ -108,6 +108,10 @@ static int prv_call(struct ble_gap_event *event, ble_gap_event_fn *cb, void *arg
   return cb != nullptr ? cb(event, arg) : 0;
 }
 
+int aci_gap_call(struct ble_gap_event *event, ble_gap_event_fn *cb, void *arg) {
+  return prv_call(event, cb, arg);
+}
+
 int aci_gap_event(struct ble_gap_event *event, uint16_t conn_handle) {
   ble_gap_event_fn *cb = nullptr;
   void *arg = nullptr;
@@ -214,19 +218,31 @@ static uint8_t prv_io_cap(void) {
 }
 
 int aci_gap_setup(void) {
-  // Peripheral, no privacy, room for the device name
-  static const uint8_t s_init[] = {0x01U, 0x00U, DEVICE_NAME_MAX};
+  // Peripheral, and central and observer for sensors; no privacy, room for the device name
+  uint8_t init[] = {ACI_GAP_ROLE_PERIPHERAL, 0x00U, DEVICE_NAME_MAX};
   uint8_t rsp[6];
   size_t len = sizeof(rsp);
   uint8_t auth[12];
   uint8_t io;
   int rc;
 
-  rc = aci_cmd(ACI_OP_GAP_INIT, s_init, sizeof(s_init), rsp, &len);
+#if MYNEWT_VAL(BLE_ROLE_CENTRAL) && MYNEWT_VAL(BLE_ROLE_OBSERVER) && \
+    MYNEWT_VAL(BLE_MAX_CONNECTIONS) > 1
+  init[0] |= ACI_GAP_ROLE_CENTRAL | ACI_GAP_ROLE_OBSERVER;
+#endif
+  rc = aci_cmd(ACI_OP_GAP_INIT, init, sizeof(init), rsp, &len);
+  if (rc != 0 && init[0] != ACI_GAP_ROLE_PERIPHERAL) {
+    // A stack built without them: the peripheral at least
+    PBL_LOG_WRN("Central and observer roles refused (%d)", rc);
+    init[0] = ACI_GAP_ROLE_PERIPHERAL;
+    len = sizeof(rsp);
+    rc = aci_cmd(ACI_OP_GAP_INIT, init, sizeof(init), rsp, &len);
+  }
   if (rc != 0 || len < 6U) {
     PBL_LOG_ERR("GAP init failed (%d)", rc);
     return rc != 0 ? rc : -EIO;
   }
+  aci_central_set_supported(init[0] != ACI_GAP_ROLE_PERIPHERAL);
   s_gap_svc = aci_get_le16(rsp);
   s_name_chr = aci_get_le16(&rsp[2]);
 
@@ -282,6 +298,7 @@ void aci_gap_init(void) {
   SLIST_INIT(&s_listeners);
   ble_npl_callout_init(&s_adv_timer, nimble_port_get_dflt_eventq(), prv_adv_timer_fn, nullptr);
   ble_npl_callout_init(&s_enc_timer, nimble_port_get_dflt_eventq(), prv_enc_timer_fn, nullptr);
+  aci_central_init();
 }
 
 // --- Connections -------------------------------------------------------------------------------
@@ -307,6 +324,7 @@ void aci_gap_reset(int reason) {
   ble_npl_callout_stop(&s_adv_timer);
   ble_npl_callout_stop(&s_enc_timer);
   s_adv_active = false;
+  aci_central_reset();
 
   for (size_t i = 0U; i < MAX_CONNS; i++) {
     if (s_conns[i].used) {
@@ -328,11 +346,25 @@ static void prv_rx_conn_complete(const uint8_t *p, size_t n, bool enhanced) {
     return;
   }
 
-  cb = s_adv_cb;
-  arg = s_adv_arg;
-  // Legacy advertising ends with a connection, or with an error to the advertiser
-  s_adv_active = false;
-  ble_npl_callout_stop(&s_adv_timer);
+  // Ours as the central, from ble_gap_connect()
+  if (aci_central_conn_complete(status, p[3], &cb, &arg)) {
+    if (status != 0U) {
+      return;
+    }
+  } else if (status == 0U && p[3] == 0x00U) {
+    // A connection whose procedure was given up as it came
+    PBL_LOG_WRN("Connection %04x as the central given up", handle);
+    (void)aci_cmd(ACI_OP_GAP_TERMINATE,
+                  (uint8_t[]){(uint8_t)handle, (uint8_t)(handle >> 8), BLE_ERR_REM_USER_CONN_TERM},
+                  3U, nullptr, nullptr);
+    return;
+  } else {
+    cb = s_adv_cb;
+    arg = s_adv_arg;
+    // Legacy advertising ends with a connection, or with an error to the advertiser
+    s_adv_active = false;
+    ble_npl_callout_stop(&s_adv_timer);
+  }
 
   if (status != 0U) {
     event.connect.status = BLE_HS_HCI_ERR(status);
@@ -541,6 +573,9 @@ void aci_gap_rx_le(uint8_t sub, const uint8_t *p, size_t n) {
       break;
     case ACI_LE_CONN_UPDATE:
       prv_rx_conn_update(p, n);
+      break;
+    case ACI_LE_ADV_REPORT:
+      aci_central_rx_adv_report(p, n);
       break;
     case ACI_LE_DATA_LEN_CHANGE:
       if (n >= 10U) {
@@ -837,6 +872,44 @@ static void prv_rx_l2cap_update(uint16_t handle, int status) {
   (void)aci_gap_event(&event, handle);
 }
 
+// A peripheral asks the watch, its central, for other parameters: its callback decides, and the
+// chip waits for the answer.
+static void prv_rx_l2cap_update_req(const uint8_t *p, size_t n) {
+  struct ble_gap_event event = {.type = BLE_GAP_EVENT_L2CAP_UPDATE_REQ};
+  const uint16_t handle = aci_get_le16(p);
+  const struct ble_gap_upd_params peer = {
+    .itvl_min = aci_get_le16(&p[5]),
+    .itvl_max = aci_get_le16(&p[7]),
+    .latency = aci_get_le16(&p[9]),
+    .supervision_timeout = aci_get_le16(&p[11]),
+  };
+  struct ble_gap_upd_params self = peer;
+  uint8_t par[16];
+  uint8_t *q;
+  int rc;
+
+  event.conn_update_req.conn_handle = handle;
+  event.conn_update_req.peer_params = &peer;
+  event.conn_update_req.self_params = &self;
+  rc = aci_gap_event(&event, handle);
+  PBL_LOG_DBG("Parameters asked by %04x: interval %u-%u, latency %u: %s", handle, peer.itvl_min,
+              peer.itvl_max, peer.latency, rc == 0 ? "accepted" : "refused");
+
+  q = aci_put_le16(par, handle);
+  q = aci_put_le16(q, self.itvl_min);
+  q = aci_put_le16(q, self.itvl_max);
+  q = aci_put_le16(q, self.latency);
+  q = aci_put_le16(q, self.supervision_timeout);
+  q = aci_put_le16(q, self.min_ce_len);
+  q = aci_put_le16(q, self.max_ce_len);
+  *q++ = p[2];
+  *q = rc == 0 ? 0x01U : 0x00U;
+  rc = aci_cmd(ACI_OP_L2CAP_CONN_UPDATE_RESP, par, sizeof(par), nullptr, nullptr);
+  if (rc != 0) {
+    PBL_LOG_WRN("Answer to %04x's parameters refused (%d)", handle, rc);
+  }
+}
+
 bool aci_gap_rx_vs(uint16_t code, const uint8_t *p, size_t n) {
   switch (code) {
     case ACI_VS_GAP_PAIRING_CMPLT:
@@ -857,13 +930,20 @@ bool aci_gap_rx_vs(uint16_t code, const uint8_t *p, size_t n) {
     case ACI_VS_GAP_BOND_LOST:
       prv_rx_bond_lost();
       return true;
-    case ACI_VS_GAP_SLAVE_SEC_INIT:
     case ACI_VS_GAP_PROC_COMPLETE:
+      (void)aci_central_rx_vs(code, p, n);
+      return true;
+    case ACI_VS_GAP_SLAVE_SEC_INIT:
       return true;
     case ACI_VS_L2CAP_UPDATE_RESP:
       // Accepted: the update itself follows. Refused: over.
       if (n >= 4U && aci_get_le16(&p[2]) != 0U) {
         prv_rx_l2cap_update(aci_get_le16(p), BLE_HS_EREJECT);
+      }
+      return true;
+    case ACI_VS_L2CAP_UPDATE_REQ:
+      if (n >= 13U) {
+        prv_rx_l2cap_update_req(p, n);
       }
       return true;
     case ACI_VS_L2CAP_PROC_TIMEOUT:

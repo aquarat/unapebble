@@ -490,3 +490,18 @@ pbl_clar_test(test_voice_speex
   INCLUDES third_party/speex third_party/speex/speex/include
   OVERRIDES dummy_board
 )
+
+pbl_clar_test(test_hr_strap_parse
+  SOURCES
+    pebble/services/hr_strap/parse.c
+)
+
+pbl_clar_test(test_hr_strap_store
+  MODULES pfs
+  SOURCES
+    pebble/services/hr_strap/store.c
+  INCLUDES pebble/services/hr_strap
+  PLATFORMS emery
+  DEFINES DUMA_DISABLED
+  OVERRIDES dummy_board
+)

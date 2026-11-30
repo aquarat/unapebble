@@ -31,10 +31,20 @@ typedef enum SportExternal {
   SportExternalCount,
 } SportExternal;
 
+typedef enum SportStrapStatus {
+  //! None paired, or none to look for.
+  SportStrapStatus_None,
+  SportStrapStatus_Searching,
+  SportStrapStatus_Connected,
+} SportStrapStatus;
+
 typedef struct SportSensorsStatus {
   SportGnssStatus gnss;
   uint8_t sats;
   bool baro;
+  //! A heart rate strap: looked for, or connected, and its name.
+  SportStrapStatus strap;
+  const char *strap_name;
 } SportSensorsStatus;
 
 //! Start the sensors, SportSensor bits.

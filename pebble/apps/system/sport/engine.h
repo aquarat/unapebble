@@ -50,11 +50,29 @@ typedef enum SportSampleFlag {
   SportSampleFlag_BaroRecal = 1 << 9,
 } SportSampleFlag;
 
+//! Where the heart rate shown comes from.
+typedef enum SportHrSource {
+  SportHrSource_None,
+  SportHrSource_Wrist,
+  SportHrSource_Strap,
+} SportHrSource;
+
+//! RR intervals a sample carries at most.
+#define SPORT_SAMPLE_MAX_RR 10
+
 //! One second of sensor data.
 typedef struct SportSample {
   uint16_t flags;
   uint8_t sats;
+  //! The heart rate shown, with SportSampleFlag_Hr: hr_source's.
   uint8_t hr_bpm;
+  //! Each source's heart rate, 0 for none: both are recorded.
+  uint8_t wrist_hr;
+  uint8_t strap_hr;
+  uint8_t hr_source;
+  //! A strap's RR intervals since the last sample, 1/1024 s.
+  uint8_t num_rr;
+  uint16_t rr[SPORT_SAMPLE_MAX_RR];
   uint16_t hdop_x10;
   uint16_t cadence;
   int32_t lat_e7;

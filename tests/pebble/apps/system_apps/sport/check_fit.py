@@ -31,6 +31,26 @@ def decode_fitdecode(path):
     return msgs
 
 
+def check_heart_rates(name, a, b):
+    """Both decoders name the developer fields of every record, wrist_hr and strap_hr, and
+    record.heart_rate is the strap's when it has one, the wrist's otherwise."""
+    for decoded, which in ((a, "fitdecode"), (b, "fitparse")):
+        records = by_name(decoded, "record")
+        for r in records:
+            check("wrist_hr" in r and "strap_hr" in r, f"{name}: {which}: developer fields")
+            shown = r["strap_hr"] if r["strap_hr"] is not None else r["wrist_hr"]
+            check(r.get("heart_rate") == shown, f"{name}: {which}: heart_rate is the one shown")
+    if name == "sport_fit_hr.fit":
+        records = by_name(a, "record")
+        check(sum(r["strap_hr"] is not None for r in records) == 99, "strap seconds")
+        check(sum(r["wrist_hr"] is not None for r in records) == 119, "wrist seconds")
+        hrv = [t for m in by_name(a, "hrv") for t in m["time"] if t is not None]
+        check(len(hrv) == 175, f"175 RR intervals, {len(hrv)}")
+        check(abs(hrv[0] - 0.420) < 0.0005, f"RR {hrv[0]}")
+        hrv_b = [t for m in by_name(b, "hrv") for t in m["time"] if t is not None]
+        check(hrv == hrv_b, "the decoders agree on the RR intervals")
+
+
 def decode_fitparse(path):
     fit = fitparse.FitFile(path, check_crc=True)
     fit.parse()
@@ -151,6 +171,7 @@ def main(paths):
         check([n for n, _ in a] == [n for n, _ in b], f"{name}: the decoders agree")
         parts = check_structure(path, a)
         check_known(name, *parts)
+        check_heart_rates(name, a, b)
         s = parts[2]
         print(
             f"{name}: ok, {len(parts[0])} records, {len(parts[1])} laps, "

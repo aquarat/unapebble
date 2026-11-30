@@ -3,6 +3,7 @@
 
 #include "sensors.h"
 
+#include "hr.h"
 #include "profile.h"
 
 #include <string.h>
@@ -12,6 +13,9 @@
 #include <pbl/services/activity/activity_calculators.h>
 #include <pbl/services/activity/workout_service.h>
 #include <pbl/util/size.h>
+#ifdef CONFIG_SERVICE_HR_STRAP
+#include <pbl/services/hr_strap.h>
+#endif
 #ifdef CONFIG_SERVICE_LOCATION
 #include <pbl/services/location.h>
 #endif
@@ -43,6 +47,12 @@ typedef struct SportSensors {
   uint8_t step_len;
   uint32_t external[SportExternalCount];
   uint64_t external_ms[SportExternalCount];
+  //! Heart rate sources, for this second.
+  SportHrInput hr;
+  bool strap;
+  uint32_t rr_cursor;
+  SportStrapStatus strap_status;
+  char strap_name[24];
 } SportSensors;
 
 static SportSensors s_sensors;
@@ -100,11 +110,26 @@ void sport_sensors_init(uint32_t sensors) {
     s_sensors.baro = sys_pressure_read(&pa) == 0;
   }
 
+#ifdef CONFIG_SERVICE_HR_STRAP
+  // The strap is looked for from the start, so that it is there when the activity starts
+  if (sensors & SportSensor_Hr) {
+    s_sensors.strap = true;
+    (void)hr_strap_start();
+    s_sensors.rr_cursor = hr_strap_get_rr_cursor();
+  }
+#endif
+
   PBL_LOG_DBG("sensors 0x%" PRIx32 ", gnss %d, baro %d", sensors, s_sensors.gnss, s_sensors.baro);
 }
 
 void sport_sensors_deinit(void) {
   sport_sensors_gnss_stop();
+#ifdef CONFIG_SERVICE_HR_STRAP
+  if (s_sensors.strap) {
+    hr_strap_stop();
+    s_sensors.strap = false;
+  }
+#endif
 }
 
 void sport_sensors_set_workout(bool active) {
@@ -211,8 +236,7 @@ static void prv_poll_workout(SportSample *sample) {
   }
 
   if ((s_sensors.sensors & SportSensor_Hr) && metrics.current_bpm > 0) {
-    sample->flags |= SportSampleFlag_Hr;
-    sample->hr_bpm = (uint8_t)metrics.current_bpm;
+    s_sensors.hr.wrist_bpm = (uint16_t)metrics.current_bpm;
   }
 
   if (!(s_sensors.sensors & SportSensor_Steps)) {
@@ -248,6 +272,37 @@ static void prv_poll_workout(SportSample *sample) {
   }
 }
 
+static void prv_poll_strap(SportSample *sample) {
+#ifdef CONFIG_SERVICE_HR_STRAP
+  HrStrapReading r;
+
+  s_sensors.strap_status = SportStrapStatus_None;
+  if (!s_sensors.strap) {
+    return;
+  }
+
+  (void)hr_strap_get_reading(&r);
+  switch (r.state) {
+    case HrStrapState_Connected:
+      s_sensors.strap_status = SportStrapStatus_Connected;
+      break;
+    case HrStrapState_Searching:
+      s_sensors.strap_status = SportStrapStatus_Searching;
+      break;
+    default:
+      break;
+  }
+  strncpy(s_sensors.strap_name, r.name, sizeof(s_sensors.strap_name) - 1);
+  s_sensors.hr.strap_connected = r.state == HrStrapState_Connected;
+  s_sensors.hr.strap_bpm = r.bpm;
+  s_sensors.hr.strap_age_ms = r.age_ms;
+  s_sensors.hr.strap_contact = r.contact == HrStrapContact_Yes  ? SportStrapContact_Yes
+                               : r.contact == HrStrapContact_No ? SportStrapContact_No
+                                                                : SportStrapContact_Unknown;
+  sample->num_rr = (uint8_t)hr_strap_read_rr(&s_sensors.rr_cursor, sample->rr, SPORT_SAMPLE_MAX_RR);
+#endif
+}
+
 static void prv_poll_external(SportSample *sample) {
   uint32_t v;
 
@@ -272,9 +327,12 @@ static void prv_poll_external(SportSample *sample) {
 void sport_sensors_poll(SportSample *sample) {
   *sample = (SportSample){};
 
+  s_sensors.hr = (SportHrInput){};
   prv_poll_gnss(sample);
   prv_poll_baro(sample);
   prv_poll_workout(sample);
+  prv_poll_strap(sample);
+  sport_hr_select(&s_sensors.hr, sample);
   prv_poll_external(sample);
 }
 
@@ -283,5 +341,7 @@ SportSensorsStatus sport_sensors_get_status(void) {
     .gnss = s_sensors.gnss,
     .sats = s_sensors.sats,
     .baro = s_sensors.baro,
+    .strap = s_sensors.strap_status,
+    .strap_name = s_sensors.strap_name,
   };
 }

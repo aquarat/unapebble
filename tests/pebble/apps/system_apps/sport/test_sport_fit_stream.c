@@ -41,16 +41,31 @@ static uint8_t s_buf[256 * 1024];
 static SportFitStream s_stream;
 static SportFitMark s_marks[NUM_MARKS];
 
+// With both heart rates, the strap's in contact but every 7th second, and its RR intervals: the
+// developer fields and the hrv messages go through the stream too.
 static SportSample prv_sample(void) {
-  return (SportSample){
-    .flags = SportSampleFlag_Fix | SportSampleFlag_GnssSpeed | SportSampleFlag_Cadence,
+  const uint32_t t = s_engine.elapsed_s;
+  const bool strap = t % 7 != 0;
+  SportSample s = {
+    .flags = SportSampleFlag_Fix | SportSampleFlag_GnssSpeed | SportSampleFlag_Cadence |
+             SportSampleFlag_Hr,
     .sats = 8,
     .hdop_x10 = 9,
-    .lat_e7 = 473769000 + (int32_t)s_engine.elapsed_s * 270,
+    .lat_e7 = 473769000 + (int32_t)t * 270,
     .lon_e7 = 85417000,
     .gnss_speed_mm_s = 3000,
     .cadence = 170,
+    .wrist_hr = (uint8_t)(138 + t % 5),
+    .strap_hr = strap ? (uint8_t)(141 + t % 3) : 0,
+    .hr_source = strap ? SportHrSource_Strap : SportHrSource_Wrist,
+    .num_rr = strap ? (uint8_t)(1 + t % 3) : 0,
   };
+
+  s.hr_bpm = strap ? s.strap_hr : s.wrist_hr;
+  for (size_t i = 0; i < s.num_rr; i++) {
+    s.rr[i] = (uint16_t)(430 + 3 * i + t % 11);
+  }
+  return s;
 }
 
 static void prv_run(uint32_t seconds) {
@@ -58,6 +73,7 @@ static void prv_run(uint32_t seconds) {
     const SportSample s = prv_sample();
     sport_engine_tick(&s_engine, &s);
     sport_recorder_sample(&s_engine, &s, s_engine.elapsed_s);
+    sport_recorder_rr(&s, s_engine.elapsed_s);
   }
 }
 
@@ -86,8 +102,12 @@ static void prv_record(uint32_t start, uint32_t seconds) {
       sport_recorder_lap(sport_engine_last_lap(&s_engine), s_engine.elapsed_s);
     }
   }
+  // As the app does: the final lap only if stopping closed one
+  const uint16_t laps = s_engine.num_laps;
   sport_engine_stop(&s_engine);
-  sport_recorder_lap(sport_engine_last_lap(&s_engine), s_engine.elapsed_s);
+  if (s_engine.num_laps != laps) {
+    sport_recorder_lap(sport_engine_last_lap(&s_engine), s_engine.elapsed_s);
+  }
   sport_recorder_finish(&s_engine, s_engine.elapsed_s);
 
   s_fit_len = 0;
@@ -144,6 +164,18 @@ void test_sport_fit_stream__in_order_as_the_export(void) {
   // Nothing past the end
   cl_assert(sport_fit_stream_read(&s_stream, (uint32_t)s_fit_len - 1, s_buf, 2) < 0);
   cl_must_pass(sport_fit_stream_read(&s_stream, (uint32_t)s_fit_len, s_buf, 0));
+
+  // As a drive's host has it, for check_fit.py: both heart rates and the RR intervals
+  const char *dir = getenv("SPORT_FIT_OUT");
+  if (dir != NULL) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/stream_hr.fit", dir);
+    FILE *f = fopen(path, "wb");
+    cl_assert(f != NULL);
+    cl_must_pass(sport_fit_stream_read(&s_stream, 0, s_buf, (uint32_t)s_fit_len));
+    cl_assert_equal_i(fwrite(s_buf, 1, s_fit_len, f), s_fit_len);
+    fclose(f);
+  }
 }
 
 void test_sport_fit_stream__any_order_at_a_bounded_cost(void) {

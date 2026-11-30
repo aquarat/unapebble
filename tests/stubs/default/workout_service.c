@@ -4,6 +4,7 @@
 #include <pbl/kernel/compiler.h>
 #include <pbl/services/activity/activity.h>
 #include <pbl/services/activity/hr_util.h>
+#include <pbl/services/activity/workout_service.h>
 
 #include <kernel/events.h>
 
@@ -28,6 +29,19 @@ PBL_WEAK bool workout_service_is_workout_type_supported(ActivitySessionType type
 }
 
 PBL_WEAK bool workout_service_start_workout(ActivitySessionType type) {
+  return false;
+}
+
+PBL_WEAK bool workout_service_start_workout_for(ActivitySessionType type,
+                                                WorkoutServiceClient client) {
+  return false;
+}
+
+PBL_WEAK bool workout_service_get_current_workout_client(WorkoutServiceClient *client_out) {
+  return false;
+}
+
+PBL_WEAK bool workout_service_set_auto_paused(bool auto_paused) {
   return false;
 }
 

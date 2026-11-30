@@ -7,6 +7,7 @@
 #include "recorder.h"
 #include "sensors.h"
 #include "store.h"
+#include "strap_ui.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -63,6 +64,8 @@ typedef struct SportApp {
   bool start_anyway;
   bool had_fix;
   bool workout;
+  //! The Workout app has the one workout there is: no start.
+  bool workout_busy;
   bool saved;
   //! Seconds the ready screen has acquired; the GNSS off after READY_GNSS_TIMEOUT_S.
   uint16_t ready_s;
@@ -154,6 +157,12 @@ static void prv_draw_field(GContext *ctx, SportMetric metric, GRect band) {
   const char *unit = sport_metric_unit(metric, s_app->fields.unit_mm);
 
   snprintf(label, sizeof(label), "%s%s%s", sport_metric_label(metric), unit[0] ? " " : "", unit);
+  // Which heart rate is live
+  if (metric == SportMetric_HeartRate && s_app->fields.has_hr) {
+    const size_t n = strlen(label);
+    snprintf(&label[n], sizeof(label) - n, "  %s",
+             s_app->fields.hr_source == SportHrSource_Strap ? "STRAP" : "WRIST");
+  }
   sport_metric_format(metric, &s_app->fields, value, sizeof(value));
 
   graphics_context_set_text_color(ctx, prv_accent());
@@ -285,6 +294,55 @@ static void prv_active_update_proc(Layer *layer, GContext *ctx) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Ready screen: wait for GPS, then start
 
+// The heart rate strap: connected, looked for, or how to pair one.
+static void prv_draw_strap_line(GContext *ctx, GRect band, const SportSensorsStatus *st) {
+#ifdef CONFIG_SERVICE_HR_STRAP
+  char line[40];
+  GColor color = GColorLightGray;
+
+  if (!(s_app->profile->sensors & SportSensor_Hr) || s_app->phase != SportPhase_Ready) {
+    return;
+  }
+  switch (st->strap) {
+    case SportStrapStatus_Connected:
+      if (s_app->fields.has_hr && s_app->fields.hr_source == SportHrSource_Strap) {
+        snprintf(line, sizeof(line), "%s  %u bpm", st->strap_name, s_app->fields.hr_bpm);
+      } else {
+        snprintf(line, sizeof(line), "%s: no contact", st->strap_name);
+      }
+      color = PBL_IF_COLOR_ELSE(GColorGreen, GColorWhite);
+      break;
+    case SportStrapStatus_Searching:
+      snprintf(line, sizeof(line), "Looking for the HR strap");
+      break;
+    default:
+      snprintf(line, sizeof(line), "UP: pair a HR strap");
+      break;
+  }
+  graphics_context_set_text_color(ctx, color);
+  graphics_draw_text(ctx, line, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), band,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+#endif
+}
+
+// Whether the Workout app holds the workout service, which runs one workout at a time.
+static bool prv_workout_app_busy(void) {
+  WorkoutServiceClient client;
+
+  return workout_service_get_current_workout_client(&client) &&
+         client == WorkoutServiceClient_Workout;
+}
+
+// A workout of the Sport apps with none of them running: this app's, left by a crash.
+static void prv_end_orphan_workout(void) {
+  WorkoutServiceClient client;
+
+  if (workout_service_get_current_workout_client(&client) && client == WorkoutServiceClient_Sport) {
+    PBL_LOG_INFO("ending a sport workout left running");
+    workout_service_stop_workout();
+  }
+}
+
 static void prv_ready_update_proc(Layer *layer, GContext *ctx) {
   const GRect bounds = layer_get_bounds_by_value(layer);
   const GRect safe = prv_safe_rect(bounds);
@@ -300,8 +358,15 @@ static void prv_ready_update_proc(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, s_app->profile->name, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
                      prv_band(safe, cy - 80, cy - 46), GTextOverflowModeFill, GTextAlignmentCenter,
                      NULL);
+  prv_draw_strap_line(ctx, prv_band(safe, cy - 48, cy - 30), &st);
 
-  if (s_app->resume_offered && s_app->phase == SportPhase_Ready) {
+  if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
+    graphics_context_set_text_color(ctx, GColorWhite);
+    graphics_draw_text(ctx, "Workout app busy", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                       prv_band(safe, cy - 30, cy), GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, NULL);
+    hint = "One workout at a time:\nstop it there first";
+  } else if (s_app->resume_offered && s_app->phase == SportPhase_Ready) {
     graphics_context_set_text_color(ctx, GColorWhite);
     graphics_draw_text(ctx, "Unfinished activity", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                        prv_band(safe, cy - 30, cy), GTextOverflowModeTrailingEllipsis,
@@ -364,12 +429,22 @@ static void prv_push_summary(void);
 static void prv_start_activity(void) {
   const SportProfile *p = s_app->profile;
 
+  // One workout at a time: the Workout app's stays, and this one does not start without it
+  if (prv_workout_app_busy()) {
+    s_app->workout_busy = true;
+    s_app->phase = SportPhase_Ready;
+    vibes_double_pulse();
+    layer_mark_dirty(s_app->ready_layer);
+    return;
+  }
+  prv_end_orphan_workout();
+
   s_app->phase = SportPhase_Active;
   sport_engine_start(&s_app->engine);
 
-  s_app->workout = workout_service_start_workout(p->session_type);
+  s_app->workout = workout_service_start_workout_for(p->session_type, WorkoutServiceClient_Sport);
   if (!s_app->workout) {
-    PBL_LOG_WRN("workout service busy: no heart rate or steps");
+    PBL_LOG_WRN("workout service refused: no heart rate or steps");
   }
   sport_sensors_set_workout(s_app->workout);
   if (!sport_recorder_start((uint8_t)p->type, (uint32_t)pbl_realtime())) {
@@ -452,6 +527,7 @@ static void prv_update_live(const SportSample *sample, const struct pbl_tm *now)
   f->has_hr = sample->flags & SportSampleFlag_Hr;
   f->hr_bpm = sample->hr_bpm;
   f->hr_zone = f->has_hr ? (uint8_t)hr_util_get_hr_zone(sample->hr_bpm) : 0;
+  f->hr_source = sample->hr_source;
   f->has_cadence = sample->flags & SportSampleFlag_Cadence;
   f->cadence = sample->cadence;
   f->has_power = sample->flags & SportSampleFlag_Power;
@@ -469,6 +545,7 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
   switch (s_app->phase) {
     case SportPhase_Ready: {
       const bool fix = sport_sensors_get_status().gnss == SportGnssStatus_Fix;
+      s_app->workout_busy = prv_workout_app_busy();
       if (!s_app->gnss_off && ++s_app->ready_s >= READY_GNSS_TIMEOUT_S) {
         PBL_LOG_INFO("no start in %u s: GNSS off", READY_GNSS_TIMEOUT_S);
         sport_sensors_gnss_stop();
@@ -496,8 +573,11 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
 
       if (s_app->workout) {
         workout_service_set_distance((int32_t)(s_app->engine.total.distance_mm / 1000));
+        // Auto-paused time does not count in Health either; the steps, to resume on, still do
+        workout_service_set_auto_paused(s_app->engine.state == SportState_AutoPaused);
       }
       sport_recorder_sample(&s_app->engine, &sample, time_s);
+      sport_recorder_rr(&sample, time_s);
       if (events & SportEvent_Lap) {
         sport_recorder_lap(sport_engine_last_lap(&s_app->engine), time_s);
       }
@@ -518,7 +598,6 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
         prv_show_lap();
       }
       if (events & (SportEvent_AutoPause | SportEvent_AutoResume)) {
-        // The workout service keeps running: steps have to come in to resume on.
         vibes_short_pulse();
         PBL_LOG_DBG("auto %s", (events & SportEvent_AutoPause) ? "pause" : "resume");
       }
@@ -579,6 +658,10 @@ static bool prv_ready_select_special(void) {
 }
 
 static void prv_ready_select(ClickRecognizerRef recognizer, void *context) {
+  if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
+    vibes_double_pulse();
+    return;
+  }
   if (prv_ready_select_special()) {
     return;
   }
@@ -587,8 +670,17 @@ static void prv_ready_select(ClickRecognizerRef recognizer, void *context) {
   }
 }
 
+static void prv_ready_up(ClickRecognizerRef recognizer, void *context) {
+#ifdef CONFIG_SERVICE_HR_STRAP
+  if (s_app->phase == SportPhase_Ready && (s_app->profile->sensors & SportSensor_Hr)) {
+    sport_strap_ui_push(prv_accent());
+  }
+#endif
+}
+
 static void prv_ready_down(ClickRecognizerRef recognizer, void *context) {
   if (s_app->phase == SportPhase_Ready && s_app->resume_offered) {
+    prv_end_orphan_workout();
     sport_store_close(s_app->resume_start);
     s_app->resume_offered = false;
     layer_mark_dirty(s_app->ready_layer);
@@ -596,6 +688,10 @@ static void prv_ready_down(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void prv_ready_select_long(ClickRecognizerRef recognizer, void *context) {
+  if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
+    vibes_double_pulse();
+    return;
+  }
   if (prv_ready_select_special()) {
     return;
   }
@@ -620,6 +716,7 @@ static void prv_ready_click_config(void *context) {
   window_long_click_subscribe(BUTTON_ID_SELECT, 0, prv_ready_select_long, NULL);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_ready_back);
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_ready_down);
+  window_single_click_subscribe(BUTTON_ID_UP, prv_ready_up);
 }
 
 static void prv_ready_load(Window *window) {
@@ -952,6 +1049,13 @@ static void prv_stats_from_journal(const SportJournalStats *st, SportStats *out)
 
 // Carry on the unfinished activity offered, paused, its totals and laps from the journal.
 static void prv_resume_activity(void) {
+  if (prv_workout_app_busy()) {
+    s_app->workout_busy = true;
+    vibes_double_pulse();
+    layer_mark_dirty(s_app->ready_layer);
+    return;
+  }
+
   SportJournalReader *r = app_malloc(sizeof(*r));
   SportEngine *e = &s_app->engine;
   SportJournalScan scan;
@@ -1005,7 +1109,14 @@ static void prv_resume_activity(void) {
 
   sport_engine_restore(e, elapsed, &total, e->laps, num_laps, lap_start_s);
   s_app->phase = SportPhase_Active;
-  s_app->workout = workout_service_start_workout(s_app->profile->session_type);
+  // The workout a crash of this app left running carries on, or a new one starts
+  WorkoutServiceClient client;
+  if (workout_service_get_current_workout_client(&client) && client == WorkoutServiceClient_Sport) {
+    s_app->workout = true;
+  } else {
+    s_app->workout =
+        workout_service_start_workout_for(s_app->profile->session_type, WorkoutServiceClient_Sport);
+  }
   sport_sensors_set_workout(s_app->workout);
   if (s_app->workout) {
     workout_service_pause_workout(true);
@@ -1079,6 +1190,10 @@ static void prv_init(const SportProfile *profile) {
   workout_service_frontend_opened();
   sport_sensors_init(profile->sensors);
   prv_check_unfinished();
+  if (!s_app->resume_offered) {
+    prv_end_orphan_workout();
+  }
+  s_app->workout_busy = prv_workout_app_busy();
 
   const time_t t = pbl_realtime();
   struct pbl_tm now;

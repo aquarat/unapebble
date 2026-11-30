@@ -26,6 +26,9 @@
 #include <pbl/services/event_service.h>
 #include <pbl/services/evented_timer.h>
 #include <pbl/services/hrm/hrm_manager.h>
+#ifdef CONFIG_SERVICE_HR_STRAP
+#include <pbl/services/hr_strap.h>
+#endif
 #ifdef CONFIG_SERVICE_LOCATION
 #include <pbl/services/location.h>
 #endif
@@ -628,6 +631,10 @@ void process_manager_process_cleanup(PebbleTask task) {
 
 #ifdef CONFIG_SERVICE_LOCATION
   location_service_process_cleanup(task);
+#endif
+
+#ifdef CONFIG_SERVICE_HR_STRAP
+  hr_strap_process_cleanup(task);
 #endif
 
 #ifdef CONFIG_SERVICE_TOUCH

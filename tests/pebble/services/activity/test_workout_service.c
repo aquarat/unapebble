@@ -133,6 +133,13 @@ bool activity_get_metric(ActivityMetric metric, uint32_t history_len, int32_t *h
 
 FAKE_VOID_FUNC(workout_utils_send_abandoned_workout_notification);
 
+static int s_session_notifications;
+void activity_insights_push_activity_session_notification(time_t notif_time,
+                                                          ActivitySession *session, int32_t avg_hr,
+                                                          int32_t *hr_zone_time_s) {
+  s_session_notifications++;
+}
+
 // ---------------------------------------------------------------------------------------
 static void prv_inc_steps_and_put_event(int steps) {
   s_total_step_count += steps;
@@ -204,6 +211,8 @@ void test_workout_service__initialize(void) {
   s_hrm_features = HRMFeature_BPM;
   s_hrm_measurement_interval = HRMonitoringInterval_10Min;
   RESET_FAKE(workout_utils_send_abandoned_workout_notification);
+  s_session_notifications = 0;
+  s_saved_session = (ActivitySession){};
 
   const bool assert_all_unlocked = true;
   fake_mutex_reset(assert_all_unlocked);
@@ -1084,4 +1093,89 @@ void test_workout_service__step_calories_win_when_higher(void) {
   workout_service_get_active_kcalories(&kcal);
   cl_assert_gt(step_kcal, 0);
   cl_assert_equal_i(step_kcal, kcal);
+}
+
+// ---------------------------------------------------------------------------------------
+void test_workout_service__client(void) {
+  WorkoutServiceClient client;
+
+  cl_assert(!workout_service_get_current_workout_client(&client));
+  cl_assert(workout_service_start_workout_for(ActivitySessionType_Run, WorkoutServiceClient_Sport));
+  cl_assert(workout_service_get_current_workout_client(&client));
+  cl_assert_equal_i(client, WorkoutServiceClient_Sport);
+
+  // One workout at a time, whichever client asks
+  cl_assert(!workout_service_start_workout(ActivitySessionType_Walk));
+  cl_assert(
+      !workout_service_start_workout_for(ActivitySessionType_Walk, WorkoutServiceClient_Sport));
+  cl_assert(workout_service_get_current_workout_client(&client));
+  cl_assert_equal_i(client, WorkoutServiceClient_Sport);
+  cl_assert(workout_service_stop_workout());
+
+  cl_assert(workout_service_start_workout(ActivitySessionType_Walk));
+  cl_assert(workout_service_get_current_workout_client(&client));
+  cl_assert_equal_i(client, WorkoutServiceClient_Workout);
+}
+
+// ---------------------------------------------------------------------------------------
+void test_workout_service__sport_stop_saves_without_notification(void) {
+  cl_assert(workout_service_start_workout_for(ActivitySessionType_Run, WorkoutServiceClient_Sport));
+  prv_inc_time(2 * PBL_SEC_PER_MIN);
+  cl_assert(workout_service_stop_workout());
+  cl_assert_equal_i(s_saved_session.length_min, 2);
+  cl_assert_equal_i(s_saved_session.type, ActivitySessionType_Run);
+  cl_assert_equal_i(s_session_notifications, 0);
+
+  cl_assert(workout_service_start_workout(ActivitySessionType_Run));
+  prv_inc_time(2 * PBL_SEC_PER_MIN);
+  cl_assert(workout_service_stop_workout());
+  cl_assert_equal_i(s_session_notifications, 1);
+}
+
+// ---------------------------------------------------------------------------------------
+void test_workout_service__auto_pause_excludes_time_keeps_steps(void) {
+  int32_t steps, duration_s;
+
+  cl_assert(workout_service_start_workout_for(ActivitySessionType_Run, WorkoutServiceClient_Sport));
+  prv_inc_time(60);
+  prv_inc_steps_and_put_event(150);
+
+  cl_assert(workout_service_set_auto_paused(true));
+  cl_assert(workout_service_set_auto_paused(true));
+  cl_assert(!workout_service_is_paused());
+  prv_inc_time(30);
+  prv_inc_steps_and_put_event(10);
+  cl_assert(workout_service_get_current_workout_info(&steps, &duration_s, NULL, NULL, NULL));
+  cl_assert_equal_i(duration_s, 60);
+  // Steps keep coming in: the client resumes on them
+  cl_assert_equal_i(steps, 160);
+
+  cl_assert(workout_service_set_auto_paused(false));
+  prv_inc_time(60);
+  cl_assert(workout_service_get_current_workout_info(&steps, &duration_s, NULL, NULL, NULL));
+  cl_assert_equal_i(duration_s, 120);
+
+  cl_assert(workout_service_stop_workout());
+  cl_assert_equal_i(s_saved_session.length_min, 2);
+  cl_assert(!workout_service_set_auto_paused(true));
+}
+
+// ---------------------------------------------------------------------------------------
+void test_workout_service__auto_pause_and_pause_overlap(void) {
+  int32_t duration_s;
+
+  cl_assert(workout_service_start_workout_for(ActivitySessionType_Run, WorkoutServiceClient_Sport));
+  prv_inc_time(10);
+  cl_assert(workout_service_set_auto_paused(true));
+  prv_inc_time(10);
+  cl_assert(workout_service_pause_workout(true));
+  prv_inc_time(10);
+  cl_assert(workout_service_set_auto_paused(false));
+  prv_inc_time(10);
+  cl_assert(workout_service_get_current_workout_info(NULL, &duration_s, NULL, NULL, NULL));
+  cl_assert_equal_i(duration_s, 10);
+  cl_assert(workout_service_pause_workout(false));
+  prv_inc_time(10);
+  cl_assert(workout_service_get_current_workout_info(NULL, &duration_s, NULL, NULL, NULL));
+  cl_assert_equal_i(duration_s, 20);
 }

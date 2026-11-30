@@ -56,6 +56,8 @@ typedef struct SportFieldContext {
   uint32_t unit_mm;
   uint8_t hr_bpm;
   uint8_t hr_zone;
+  //! SportHrSource of hr_bpm.
+  uint8_t hr_source;
   uint16_t cadence;
   uint16_t power_w;
   bool has_hr;

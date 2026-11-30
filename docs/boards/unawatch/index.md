@@ -606,7 +606,11 @@ service sets it from the receiver's time whenever no workout runs (decision
 261128-103913-01), on a sport's ready screen once the receiver has the time.
 Until then (the watch here read 2010) there are no steps or cadence, and
 workouts are named by the wrong clock, while their FIT files take the GNSS's
-time once the receiver gives one. There is no heart rate. Each workout
+time once the receiver gives one. Heart rate comes from the wrist's sensor,
+through the HRM manager and the workout service, once it has a driver, and
+from a Bluetooth chest strap at the same time: both are recorded, the strap's
+is shown while it has contact (decisions 261130-110613-01 to -03,
+[](#unawatch-heart-rate-straps)). Each workout
 is kept on the watch and can be downloaded as a FIT activity file,
 which Strava, Garmin Connect, intervals.icu and the like import.
 
@@ -649,6 +653,37 @@ In the shell (debug builds):
 | `workout info ID` | Its journal: records by type, damaged, where it ends, times, distance, fixes, laps, restarts |
 | `workout fit ID [OFFSET [LEN]]` | Its FIT file, or a range of it, as base64 lines (`D offset data`) and an end line (`E id size offset bytes crc32`), what `workouts.py` reads |
 | `workout close ID`, `workout delete ID` | Close an unfinished workout from its journal; delete one |
+
+(unawatch-heart-rate-straps)=
+
+### Heart rate straps
+
+The watch is the central to a strap with the standard Heart Rate Service
+while it stays the phone's peripheral, on the chip's own stack, which takes
+both roles (decision 261130-110613-02; two connections). The
+`pebble/services/hr_strap` service remembers up to four straps in
+`/hrstraps`, and while a Sport app is open looks for them, quickly for 30 s,
+then every 1.28 s, connects to the first heard, subscribes to its
+measurements and keeps the rate, the sensor contact bit and the RR intervals;
+a strap taken off, which stops advertising, is looked for again until the app
+closes (decision 261130-110613-03). Up on a sport's ready screen pairs one.
+
+The journal keeps the wrist's and the strap's rate in every sample, and the
+RR intervals in records of their own; the FIT file has the rate shown as
+`record.heart_rate`, both rates as the developer fields `wrist_hr` and
+`strap_hr` of every record, and the RR intervals as `hrv` messages (decision
+261130-110613-01). Health's heart rate stays the wrist's. The Sport apps and
+the Workout app run one workout at a time, and say so (decision
+261130-110613-04); a Sport workout reaches Health without its auto-paused
+time and without the "way to go" notification (decision 261130-110613-05).
+
+| Command | |
+| --- | --- |
+| `hrstrap` | The state: off, searching or connected, the strap, its rate and contact |
+| `hrstrap scan [passive]`, `hrstrap scan stop`, `hrstrap found` | Scan (active, or passive: listening only) and list what was heard, Heart Rate Service first |
+| `hrstrap list`, `hrstrap remember N`, `hrstrap forget N` | The straps remembered; remember the Nth heard; forget one |
+| `hrstrap add ADDR TYPE [NAME]`, `hrstrap hold on\|off` | Remember an address; look for the straps without an app |
+| `hrstrap inject BPM [CONTACT [SECONDS]]` | A made-up reading (contact 0 unsupported, 1 no, 2 yes), for tests without a strap |
 
 ### Across firmware updates
 
