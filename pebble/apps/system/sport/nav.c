@@ -68,6 +68,8 @@ typedef struct SportNav {
   bool had_fix;
 
   bool has_route;
+  //! The route is left aside: not drawn, not followed.
+  bool route_off;
   SportRoute route;
   SportRouteFollow follow;
 
@@ -375,7 +377,7 @@ void sport_nav_tick(const SportSample *sample, bool counting) {
     sport_track_break(&s_nav->track);
   }
 
-  if (s_nav->has_route) {
+  if (s_nav->has_route && !s_nav->route_off) {
     switch (sport_route_follow(&s_nav->follow, &s_nav->route, s_nav->pos)) {
       case SportRouteEvent_OffCourse: {
         static const uint32_t s_off[] = {400, 150, 400, 150, 400};
@@ -403,6 +405,45 @@ bool sport_nav_zoom(int step) {
   }
   s_nav->scale = (uint8_t)scale;
   return true;
+}
+
+uint8_t sport_nav_get_scale(void) {
+  return s_nav != NULL ? s_nav->scale : SPORT_MAP_DEFAULT_SCALE;
+}
+
+void sport_nav_set_scale(uint8_t scale) {
+  if (s_nav != NULL && scale < SPORT_MAP_NUM_SCALES) {
+    s_nav->scale = scale;
+  }
+}
+
+void sport_nav_set_route_shown(bool shown) {
+  if (s_nav == NULL || s_nav->route_off == !shown) {
+    return;
+  }
+  s_nav->route_off = !shown;
+  // Followed again from where the watch is, without an alert from before
+  if (s_nav->has_route) {
+    sport_route_follow_init(&s_nav->follow);
+  }
+}
+
+bool sport_nav_has_route(const char **name) {
+  if (s_nav == NULL || !s_nav->has_route) {
+    return false;
+  }
+  if (name != NULL) {
+    *name = s_nav->route.name;
+  }
+  return true;
+}
+
+void sport_nav_refresh(void) {
+#ifdef CONFIG_SERVICE_MAPS
+  if (s_nav != NULL) {
+    prv_check_store();
+  }
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -655,7 +696,7 @@ static void prv_draw_overlay(GContext *ctx, const SportMapView *v, GRect safe, i
   graphics_fill_rect(ctx, &status);
 
   // Route: the distance to go, or how far off course
-  if (s_nav->has_route && s_nav->follow.matched) {
+  if (s_nav->has_route && !s_nav->route_off && s_nav->follow.matched) {
     const GRect band = prv_band(safe, top, top + 22);
     if (s_nav->follow.off_course) {
       graphics_context_set_fill_color(ctx, GColorRed);
@@ -728,7 +769,7 @@ void sport_nav_draw(GContext *ctx, GRect bounds, GRect safe, int16_t top) {
   // Centred on the watch; before a fix, on the route or the map
   if (s_nav->has_pos) {
     centre = s_nav->pos;
-  } else if (s_nav->has_route) {
+  } else if (s_nav->has_route && !s_nav->route_off) {
     centre = s_nav->route.points[0];
   } else if (s_nav->has_map) {
     centre =
@@ -755,7 +796,7 @@ void sport_nav_draw(GContext *ctx, GRect bounds, GRect safe, int16_t top) {
   }
 #endif
 
-  if (s_nav->has_route) {
+  if (s_nav->has_route && !s_nav->route_off) {
     prv_draw_route(ctx, &view);
   }
   prv_draw_track(ctx, &view);

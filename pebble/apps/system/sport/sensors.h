@@ -38,13 +38,32 @@ typedef enum SportStrapStatus {
   SportStrapStatus_Connected,
 } SportStrapStatus;
 
+//! The watch's own heart rate sensor.
+typedef enum SportWristStatus {
+  //! No sensor, the sport does not use it, or heart rate is off in Settings.
+  SportWristStatus_Off,
+  //! Read once the activity starts.
+  SportWristStatus_Idle,
+  //! The activity runs, without a reading: off the wrist, or settling.
+  SportWristStatus_NoReading,
+  SportWristStatus_On,
+} SportWristStatus;
+
 typedef struct SportSensorsStatus {
   SportGnssStatus gnss;
   uint8_t sats;
+  //! Of the last epoch: satellites in view, HDOP times 10, 0 when unknown.
+  uint8_t sats_in_view;
+  uint16_t hdop_x10;
   bool baro;
-  //! A heart rate strap: looked for, or connected, and its name.
+  SportWristStatus wrist;
+  uint8_t wrist_bpm;
+  //! A heart rate strap: looked for, or connected, and its name, contact and rate.
   SportStrapStatus strap;
   const char *strap_name;
+  //! A SportStrapContact.
+  uint8_t strap_contact;
+  uint8_t strap_bpm;
 } SportSensorsStatus;
 
 //! Start the sensors, SportSensor bits.

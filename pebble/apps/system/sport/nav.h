@@ -30,6 +30,19 @@ void sport_nav_restore_point(int32_t lat_e7, int32_t lon_e7);
 //! Zoom in (positive) or out (negative). Returns false at the end of the scales.
 bool sport_nav_zoom(int step);
 
+//! The scale, an index of g_sport_map_scales_m.
+uint8_t sport_nav_get_scale(void);
+void sport_nav_set_scale(uint8_t scale);
+
+//! Draw and follow the stored route, or leave it aside.
+void sport_nav_set_route_shown(bool shown);
+
+//! Whether a route is stored, and its name.
+bool sport_nav_has_route(const char **name);
+
+//! Take a map or route stored or deleted meanwhile.
+void sport_nav_refresh(void);
+
 //! Draw the map screen into @p bounds; text stays within the centred circle @p safe on round
 //! displays, below @p top.
 void sport_nav_draw(GContext *ctx, GRect bounds, GRect safe, int16_t top);

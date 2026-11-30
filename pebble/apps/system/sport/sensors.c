@@ -12,6 +12,7 @@
 #include <pbl/logging/logging.h>
 #include <pbl/services/activity/activity_calculators.h>
 #include <pbl/services/activity/workout_service.h>
+#include <pbl/util/math.h>
 #include <pbl/util/size.h>
 #ifdef CONFIG_SERVICE_HR_STRAP
 #include <pbl/services/hr_strap.h>
@@ -37,6 +38,10 @@ typedef struct SportSensors {
   int32_t baro_offset_cm;
   SportGnssStatus gnss;
   uint8_t sats;
+  uint8_t sats_in_view;
+  uint16_t hdop_x10;
+  bool wrist;
+  uint8_t wrist_bpm;
   uint32_t cursor;
   //! UTC of the last epoch with a time, and whether it followed the one before by a second.
   uint64_t last_utc_ms;
@@ -89,6 +94,9 @@ void sport_sensors_gnss_stop(void) {
 #endif
   s_sensors.gnss = SportGnssStatus_None;
   s_sensors.utc_ok = false;
+  s_sensors.sats = 0;
+  s_sensors.sats_in_view = 0;
+  s_sensors.hdop_x10 = 0;
 }
 
 bool sport_sensors_gnss_utc(uint32_t *utc_s) {
@@ -109,6 +117,10 @@ void sport_sensors_init(uint32_t sensors) {
     uint32_t pa;
     s_sensors.baro = sys_pressure_read(&pa) == 0;
   }
+
+#ifdef CONFIG_SERVICE_HRM
+  s_sensors.wrist = (sensors & SportSensor_Hr) && activity_prefs_heart_rate_is_enabled();
+#endif
 
 #ifdef CONFIG_SERVICE_HR_STRAP
   // The strap is looked for from the start, so that it is there when the activity starts
@@ -188,6 +200,8 @@ static void prv_poll_gnss(SportSample *sample) {
   const struct pbl_gnss_fix *fix = &fixes[n - 1];
 
   s_sensors.sats = fix->sats_used;
+  s_sensors.sats_in_view = fix->sats_in_view;
+  s_sensors.hdop_x10 = fix->quality == PBL_GNSS_FIX_NONE ? 0 : fix->hdop_x10;
   if (fix->quality == PBL_GNSS_FIX_NONE) {
     s_sensors.gnss = SportGnssStatus_Searching;
     return;
@@ -331,17 +345,32 @@ void sport_sensors_poll(SportSample *sample) {
   prv_poll_gnss(sample);
   prv_poll_baro(sample);
   prv_poll_workout(sample);
+  s_sensors.wrist_bpm = (uint8_t)PBL_MIN(s_sensors.hr.wrist_bpm, UINT8_MAX);
   prv_poll_strap(sample);
   sport_hr_select(&s_sensors.hr, sample);
   prv_poll_external(sample);
 }
 
 SportSensorsStatus sport_sensors_get_status(void) {
+  SportWristStatus wrist = SportWristStatus_Off;
+
+  if (s_sensors.wrist) {
+    wrist = !s_sensors.workout        ? SportWristStatus_Idle
+            : s_sensors.wrist_bpm > 0 ? SportWristStatus_On
+                                      : SportWristStatus_NoReading;
+  }
+
   return (SportSensorsStatus){
     .gnss = s_sensors.gnss,
     .sats = s_sensors.sats,
+    .sats_in_view = s_sensors.sats_in_view,
+    .hdop_x10 = s_sensors.hdop_x10,
     .baro = s_sensors.baro,
+    .wrist = wrist,
+    .wrist_bpm = s_sensors.wrist_bpm,
     .strap = s_sensors.strap_status,
     .strap_name = s_sensors.strap_name,
+    .strap_contact = (uint8_t)s_sensors.hr.strap_contact,
+    .strap_bpm = (uint8_t)PBL_MIN(s_sensors.hr.strap_bpm, UINT8_MAX),
   };
 }
