@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_FIELD_TEST
+    bool "Field test app"
+    default y if BOARD_UNAWATCH && !BOARD_UNAWATCH_LAB && (!RELEASE || BOARD_UNAWATCH_TETHER_SLOT)
+    depends on !RELEASE || BOARD_UNAWATCH_TETHER_SLOT
+    depends on APP_SPORT && SERVICE_HR_STRAP && HRM_PAH8316 && SHELL
+    help
+      A debug app that runs the UNA Watch's pending physical tests
+      untethered: heart rate against a chest strap, HRV, the strap's
+      link, power, GNSS, a run, steps and the IMU, step by step on the
+      watch, logged to the filesystem, with the PPG's raw samples. The
+      "fieldtest" shell command lists the logs and sends them, for
+      tools/una/fieldtest.py. Never in a release .ota: debug builds
+      and images for the tether stub's slot only.
