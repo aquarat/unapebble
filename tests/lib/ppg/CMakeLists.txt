@@ -19,3 +19,9 @@ pbl_clar_test(test_ppg_hrv
     lib/ppg/common.c
     lib/ppg/hrv.c
 )
+
+pbl_clar_test(test_ppg_spo2
+  SOURCES
+    lib/ppg/common.c
+    lib/ppg/spo2.c
+)

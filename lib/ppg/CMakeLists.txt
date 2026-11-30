@@ -6,4 +6,5 @@ pbl_library_sources(
   common.c
   hr.c
   hrv.c
+  spo2.c
 )

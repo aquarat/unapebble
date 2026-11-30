@@ -306,9 +306,21 @@ typedef struct {
   uint16_t pos;
   uint16_t count;
   uint16_t since_estimate;
+  uint16_t settle;
+  float fs;
+  int32_t ref[2];
+  bool ref_valid;
+  float dc[2];
+  float dc_alpha;
+  PPGBiquad hp;
+  PPGBiquad lp;
+  PPGBiquadState bp[2][3];
   float red[PPG_SPO2_WINDOW_MAX];
   float ir[PPG_SPO2_WINDOW_MAX];
+  float acc_mean[3];
+  bool acc_valid;
   float motion;
+  float motion_decay;
   PPGSpO2Result result;
   bool result_new;
   /** @endcond */
