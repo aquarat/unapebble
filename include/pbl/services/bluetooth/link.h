@@ -43,6 +43,14 @@ uint16_t bt_link_get_conn_handle(void);
 bool bt_link_is_connected(void);
 
 /**
+ * @brief Tell that a central's connection is not the phone's: a browser loading maps. It is never
+ * the link, and if it was, the phone's services let it go and another central takes its place.
+ *
+ * @param conn_handle The connection.
+ */
+void bt_link_handle_other_use(uint16_t conn_handle);
+
+/**
  * @brief Tell whether a bonded peer is the one connected.
  *
  * @param identity Identity address of the peer.

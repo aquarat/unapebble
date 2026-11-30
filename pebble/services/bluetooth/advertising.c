@@ -15,6 +15,9 @@
 #include <pbl/logging/logging.h>
 #include <pbl/services/bluetooth/advertising.h>
 #include <pbl/services/bluetooth/local_id.h>
+#ifdef CONFIG_BT_SERVICE_MAPS
+#include <pbl/services/maps_service.h>
+#endif
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 #include <pbl/version.h>
@@ -46,8 +49,12 @@ PBL_LOG_MODULE_DECLARE(service_bluetooth, CONFIG_SERVICE_BLUETOOTH_LOG_LEVEL);
 #define CHURN_WINDOW_S  60
 #define CHURN_THRESHOLD 3
 
+/* While the Load maps screen is open: browsers' choosers find the watch quickly. */
+#define MAPS_INTERVAL_MS 100
+
 /* In order of priority. */
 enum mode {
+  MODE_MAPS,
   MODE_DISCOVERY,
   MODE_RECONNECT,
   MODE_NUM,
@@ -64,6 +71,10 @@ static struct mode_state s_modes[MODE_NUM];
 static struct pbl_delayed_work s_work;
 static bool s_running;
 static bool s_connected;
+/* Connections besides the phone's link: other centrals (a browser), and the watch's peripherals. */
+static uint8_t s_other_centrals;
+static uint8_t s_peripherals;
+static bool s_maps_on;
 static bool s_airing;
 static enum mode s_airing_mode;
 static bool s_airing_short;
@@ -143,8 +154,40 @@ static int prv_set_reconnect_fields(void) {
   return ble_gap_adv_rsp_set_data(nullptr, 0);
 }
 
+#ifdef CONFIG_BT_SERVICE_MAPS
+static int prv_set_maps_fields(void) {
+  static const ble_uuid128_t uuid = BLE_UUID128_INIT(MAPS_BLE_UUID128(0x01));
+  char name[PBL_BT_DEVICE_NAME_BUFFER_SIZE];
+  const struct ble_hs_adv_fields fields = {
+    .flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP,
+    .uuids128 = &uuid,
+    .num_uuids128 = 1,
+    .uuids128_is_complete = 1,
+  };
+  struct ble_hs_adv_fields rsp_fields = {
+    .name = (const uint8_t *)name,
+  };
+  int rc;
+
+  bt_local_id_copy_device_name(name);
+  name[sizeof(name) - 1] = '\0';
+  /* The scan response's room, less the name's own header. */
+  rsp_fields.name_len = PBL_MIN(strlen(name), (size_t)(BLE_HS_ADV_MAX_SZ - 2));
+  rsp_fields.name_is_complete = (name[rsp_fields.name_len] == '\0');
+
+  rc = ble_gap_adv_set_fields(&fields);
+  if (rc != 0) {
+    return rc;
+  }
+
+  return ble_gap_adv_rsp_set_fields(&rsp_fields);
+}
+#endif
+
 static int prv_start(enum mode mode, bool short_interval) {
-  const uint32_t interval_ms = short_interval ? SHORT_INTERVAL_MS : LONG_INTERVAL_MS;
+  const uint32_t interval_ms = mode == MODE_MAPS ? MAPS_INTERVAL_MS
+                               : short_interval  ? SHORT_INTERVAL_MS
+                                                 : LONG_INTERVAL_MS;
   const struct ble_gap_adv_params params = {
     .conn_mode = BLE_GAP_CONN_MODE_UND,
     .disc_mode = BLE_GAP_DISC_MODE_GEN,
@@ -155,6 +198,11 @@ static int prv_start(enum mode mode, bool short_interval) {
   int rc;
 
   switch (mode) {
+#ifdef CONFIG_BT_SERVICE_MAPS
+    case MODE_MAPS:
+      rc = prv_set_maps_fields();
+      break;
+#endif
     case MODE_DISCOVERY:
       rc = prv_set_discovery_fields();
       break;
@@ -197,13 +245,23 @@ static void prv_update(void) {
   bool short_interval;
   int rc;
 
+  const unsigned int conns = (s_connected ? 1U : 0U) + s_other_centrals + s_peripherals;
+
   for (int i = MODE_NUM - 1; i >= 0; i--) {
     if (s_modes[i].enabled) {
       mode = i;
     }
   }
 
-  if (!s_running || s_connected || mode == MODE_NUM) {
+  /* Connected to a central, only the maps transfer airs, while the chip has room for another. */
+  if ((s_connected || s_other_centrals > 0) && mode != MODE_MAPS) {
+    mode = MODE_NUM;
+  }
+  if (conns >= MYNEWT_VAL(BLE_MAX_CONNECTIONS)) {
+    mode = MODE_NUM;
+  }
+
+  if (!s_running || mode == MODE_NUM) {
     pbl_delayed_work_cancel(&s_work);
     prv_stop();
     return;
@@ -274,6 +332,10 @@ void bt_advertising_init(void) {
   pbl_delayed_work_init(&s_work, prv_work_fn);
   memset(s_modes, 0, sizeof(s_modes));
   s_connected = false;
+  s_other_centrals = 0;
+  s_peripherals = 0;
+  /* The Load maps screen may be open across a restart of the stack. */
+  s_modes[MODE_MAPS].enabled = s_maps_on;
   s_airing = false;
   s_running = true;
   pbl_mutex_unlock(&s_lock);
@@ -314,11 +376,46 @@ void bt_advertising_set_reconnectable(bool reconnectable) {
 #endif
 }
 
+/* Legacy advertising ends with the connection it brings: aired again if still wanted. */
+static void prv_adv_ended(void) {
+  if (s_airing) {
+    prv_analytics_stop();
+    s_airing = false;
+  }
+}
+
 void bt_advertising_handle_connect(void) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
   s_connected = true;
+  prv_adv_ended();
   prv_update();
   pbl_mutex_unlock(&s_lock);
+}
+
+void bt_advertising_handle_other(bool connected, bool central) {
+  uint8_t *count = central ? &s_peripherals : &s_other_centrals;
+
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  if (connected) {
+    (*count)++;
+    if (!central) {
+      prv_adv_ended();
+    }
+  } else if (*count > 0) {
+    (*count)--;
+  }
+  prv_update();
+  pbl_mutex_unlock(&s_lock);
+}
+
+void bt_advertising_set_maps(bool on) {
+#ifdef CONFIG_BT_SERVICE_MAPS
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  s_maps_on = on;
+  s_modes[MODE_MAPS].enabled = on && s_running;
+  prv_update();
+  pbl_mutex_unlock(&s_lock);
+#endif
 }
 
 void bt_advertising_handle_disconnect(void) {

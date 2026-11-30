@@ -18,11 +18,44 @@
 
 PBL_LOG_MODULE_DECLARE(service_bluetooth, CONFIG_SERVICE_BLUETOOTH_LOG_LEVEL);
 
+#define MAX_CONNS MYNEWT_VAL(BLE_MAX_CONNECTIONS)
+
 static PBL_MUTEX_DEFINE(s_lock);
 static struct ble_gap_event_listener s_listener;
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static bool s_is_gateway;
 static char s_peer_name[PBL_BT_DEVICE_NAME_BUFFER_SIZE];
+
+/*
+ * The phone's link is the first central to connect. Other connections are kept here: a second
+ * central (a browser loading maps), and the watch's own peripherals (a heart rate strap). A central
+ * that says it is not the phone (bt_link_handle_other_use()) is never the link; when the link goes,
+ * another central that may be the phone takes its place.
+ */
+struct other {
+  uint16_t handle;
+  bool central;
+  bool not_phone;
+};
+
+static struct other s_others[MAX_CONNS];
+
+/* s_lock held. */
+static struct other *prv_other(uint16_t handle) {
+  for (size_t i = 0; i < MAX_CONNS; i++) {
+    if (s_others[i].handle == handle && handle != BLE_HS_CONN_HANDLE_NONE) {
+      return &s_others[i];
+    }
+  }
+
+  return nullptr;
+}
+
+static void prv_others_clear(void) {
+  for (size_t i = 0; i < MAX_CONNS; i++) {
+    s_others[i] = (struct other){.handle = BLE_HS_CONN_HANDLE_NONE};
+  }
+}
 
 /* Only used by the Settings and recovery UIs, to refresh. */
 static void prv_put_connection_event(bool connected) {
@@ -126,48 +159,127 @@ static void prv_update_gateway(void) {
   prv_put_gateway_event(s_conn_handle, 0, true);
 }
 
+/* s_lock held. Keep a connection that is not the link. */
+static void prv_add_other(uint16_t handle, bool central, bool not_phone) {
+  struct other *o = nullptr;
+
+  for (size_t i = 0; i < MAX_CONNS && o == nullptr; i++) {
+    if (s_others[i].handle == BLE_HS_CONN_HANDLE_NONE) {
+      o = &s_others[i];
+    }
+  }
+  if (o != nullptr) {
+    *o = (struct other){.handle = handle, .central = central, .not_phone = not_phone};
+  }
+}
+
+/* The link's start, for a connection that is now the link. */
+static void prv_link_up(const struct ble_gap_conn_desc *desc) {
+#ifdef CONFIG_RECOVERY_FW
+  static struct pbl_bt_responsiveness_req s_response_time_req;
+
+  /* Power matters little, and firmware updates are to be quick. */
+  pbl_bt_responsiveness_request(desc->conn_handle, &s_response_time_req, PBL_BT_RESPONSE_TIME_MIN,
+                                PBL_BT_RESPONSE_TIME_FOREVER);
+#endif
+
+  prv_start_interval_timers(desc);
+  bt_advertising_handle_connect();
+  prv_put_connection_event(true);
+}
+
+/* s_lock held. Another central that may be the phone becomes the link: its handle, or none. */
+static uint16_t prv_promote(void) {
+  for (size_t i = 0; i < MAX_CONNS; i++) {
+    struct other *o = &s_others[i];
+
+    if (o->handle != BLE_HS_CONN_HANDLE_NONE && !o->central && !o->not_phone) {
+      const uint16_t handle = o->handle;
+
+      o->handle = BLE_HS_CONN_HANDLE_NONE;
+      s_conn_handle = handle;
+      s_is_gateway = false;
+      s_peer_name[0] = '\0';
+      prv_update_gateway();
+      return handle;
+    }
+  }
+
+  return BLE_HS_CONN_HANDLE_NONE;
+}
+
+/* Not under s_lock. */
+static void prv_promoted(uint16_t handle) {
+  struct ble_gap_conn_desc desc;
+
+  if (handle == BLE_HS_CONN_HANDLE_NONE || ble_gap_conn_find(handle, &desc) != 0) {
+    return;
+  }
+  PBL_LOG_INFO("Link now on handle %u", handle);
+  bt_advertising_handle_other(false, false);
+  prv_link_up(&desc);
+}
+
 static void prv_handle_connect(const struct ble_gap_event *event) {
   struct ble_gap_conn_desc desc;
+  bool other;
 
   if (event->connect.status != 0 || ble_gap_conn_find(event->connect.conn_handle, &desc) != 0) {
     return;
   }
 
-  /* The watch as the central, to a sensor: not the phone's link. */
+  /* The watch as the central, to a sensor: not the phone's link, but it takes room. */
   if (desc.role == BLE_GAP_ROLE_MASTER) {
+    pbl_mutex_lock(&s_lock, PBL_FOREVER);
+    prv_add_other(desc.conn_handle, true, false);
+    pbl_mutex_unlock(&s_lock);
+    bt_advertising_handle_other(true, true);
+    return;
+  }
+
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  other = s_conn_handle != BLE_HS_CONN_HANDLE_NONE;
+  if (other) {
+    prv_add_other(desc.conn_handle, false, false);
+  } else {
+    s_conn_handle = desc.conn_handle;
+    s_is_gateway = false;
+    s_peer_name[0] = '\0';
+  }
+  pbl_mutex_unlock(&s_lock);
+
+  if (other) {
+    /* A second central, such as a browser loading maps while the phone is connected. */
+    PBL_LOG_INFO("Connected: handle %u, beside the link", desc.conn_handle);
+    bt_advertising_handle_other(true, false);
     return;
   }
 
   PBL_LOG_INFO("Connected: handle %u, interval %u, latency %u, timeout %u", desc.conn_handle,
                desc.conn_itvl, desc.conn_latency, desc.supervision_timeout);
-
-  pbl_mutex_lock(&s_lock, PBL_FOREVER);
-  s_conn_handle = desc.conn_handle;
-  s_is_gateway = false;
-  s_peer_name[0] = '\0';
-  pbl_mutex_unlock(&s_lock);
-
-#ifdef CONFIG_RECOVERY_FW
-  static struct pbl_bt_responsiveness_req s_response_time_req;
-
-  /* Power matters little, and firmware updates are to be quick. */
-  pbl_bt_responsiveness_request(desc.conn_handle, &s_response_time_req, PBL_BT_RESPONSE_TIME_MIN,
-                                PBL_BT_RESPONSE_TIME_FOREVER);
-#endif
-
-  prv_start_interval_timers(&desc);
-  bt_advertising_handle_connect();
-  prv_put_connection_event(true);
+  prv_link_up(&desc);
 }
 
 static void prv_handle_disconnect(const struct ble_gap_event *event) {
   /* What is left of the host's reason is HCI's. */
   const uint8_t reason = (uint8_t)event->disconnect.reason;
+  const uint16_t handle = event->disconnect.conn.conn_handle;
+  uint16_t promoted;
   bool was_gateway;
 
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
-  if (event->disconnect.conn.conn_handle != s_conn_handle) {
+  if (handle != s_conn_handle) {
+    struct other *o = prv_other(handle);
+    const bool central = o != nullptr && o->central;
+
+    if (o != nullptr) {
+      o->handle = BLE_HS_CONN_HANDLE_NONE;
+    }
     pbl_mutex_unlock(&s_lock);
+    if (o != nullptr) {
+      PBL_LOG_DBG("Disconnected: handle %u, beside the link", handle);
+      bt_advertising_handle_other(false, central);
+    }
     return;
   }
   was_gateway = s_is_gateway;
@@ -184,8 +296,53 @@ static void prv_handle_disconnect(const struct ble_gap_event *event) {
   bt_advertising_handle_disconnect();
   prv_put_connection_event(false);
   if (was_gateway) {
-    prv_put_gateway_event(event->disconnect.conn.conn_handle, reason, false);
+    prv_put_gateway_event(handle, reason, false);
   }
+
+  /* A central still connected that may be the phone is the link now. */
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  promoted = prv_promote();
+  pbl_mutex_unlock(&s_lock);
+  prv_promoted(promoted);
+}
+
+void bt_link_handle_other_use(uint16_t conn_handle) {
+  uint16_t promoted = BLE_HS_CONN_HANDLE_NONE;
+  bool demoted = false;
+  bool was_gateway = false;
+
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  if (conn_handle == s_conn_handle && conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+    demoted = true;
+    was_gateway = s_is_gateway;
+    s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    s_is_gateway = false;
+    s_peer_name[0] = '\0';
+    prv_add_other(conn_handle, false, true);
+    promoted = prv_promote();
+  } else {
+    struct other *o = prv_other(conn_handle);
+
+    if (o != nullptr) {
+      o->not_phone = true;
+    }
+  }
+  pbl_mutex_unlock(&s_lock);
+
+  if (!demoted) {
+    return;
+  }
+
+  /* It was taken for the phone's link: the phone's services let it go. */
+  PBL_LOG_INFO("Handle %u is not the phone's link", conn_handle);
+  prv_stop_interval_timers();
+  bt_advertising_handle_disconnect();
+  bt_advertising_handle_other(true, false);
+  prv_put_connection_event(false);
+  if (was_gateway) {
+    prv_put_gateway_event(conn_handle, BLE_ERR_REM_USER_CONN_TERM, false);
+  }
+  prv_promoted(promoted);
 }
 
 static void prv_handle_enc_change(const struct ble_gap_event *event) {
@@ -246,6 +403,7 @@ void bt_link_init(void) {
   s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
   s_is_gateway = false;
   s_peer_name[0] = '\0';
+  prv_others_clear();
   pbl_mutex_unlock(&s_lock);
 
   /* Listeners outlive the stack: a second registration is refused. */

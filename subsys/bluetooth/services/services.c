@@ -32,6 +32,13 @@ int pbl_bt__services_init(const struct pbl_bt_dis_info *dis_info) {
     return rc;
   }
 #endif
+  // Last: services added after the others leave their handles where they were
+#ifdef CONFIG_BT_SERVICE_MAPS
+  rc = pbl_bt__maps_init();
+  if (rc != 0) {
+    return rc;
+  }
+#endif
 
   return 0;
 }

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+
+config BT_SERVICE_MAPS
+    bool "Maps transfer service"
+    default y if SERVICE_MAPS && NIMBLE_ACI_BLUENRG2
+    depends on SERVICE_MAPS
+    help
+      The GATT service browsers load maps and routes through, while the
+      Maps app's Load maps screen is open (pebble/services/maps). It is
+      added last, so the other services' attribute handles stay.

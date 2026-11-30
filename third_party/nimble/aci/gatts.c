@@ -207,6 +207,16 @@ static int prv_add_dsc(const struct ble_gatt_dsc_def *dsc, uint16_t svc_handle,
 static int prv_add_defs(const struct ble_gatt_svc_def *svcs) {
   int rc;
 
+  // A characteristic left out has no handle
+  for (const struct ble_gatt_svc_def *svc = svcs; svc->type != BLE_GATT_SVC_TYPE_END; svc++) {
+    for (const struct ble_gatt_chr_def *chr = svc->characteristics; chr != nullptr && chr->uuid;
+         chr++) {
+      if (chr->val_handle != nullptr) {
+        *chr->val_handle = 0U;
+      }
+    }
+  }
+
   for (const struct ble_gatt_svc_def *svc = svcs; svc->type != BLE_GATT_SVC_TYPE_END; svc++) {
     uint16_t svc_handle = 0U;
 
@@ -284,6 +294,13 @@ int aci_gatts_setup(void) {
 
   for (size_t i = 0U; i < s_num_defs && rc == 0; i++) {
     rc = prv_add_defs(s_defs[i]);
+    // The chip's memory for values ran out: the services registered first keep their handles, and
+    // those from this one on are left out rather than Bluetooth with them
+    if (rc == ACI_STATUS_OUT_OF_MEMORY && i > 0U) {
+      PBL_LOG_ERR("No room in the chip: services from the %uth left out", (unsigned int)i + 1U);
+      rc = 0;
+      break;
+    }
   }
 
   return rc;

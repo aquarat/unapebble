@@ -139,6 +139,7 @@
 // --- Status codes ------------------------------------------------------------------------------
 
 #define ACI_STATUS_INSUFFICIENT_RESOURCES 0x64U
+#define ACI_STATUS_OUT_OF_MEMORY          0x48U
 #define ACI_STATUS_BUSY                   0x43U
 #define ACI_STATUS_NOT_ALLOWED            0x46U
 
