@@ -190,6 +190,37 @@ void test_prefs_db__backlight_preset_from_phone(void) {
   cl_assert_equal_i(backlight_get_preset(), BacklightPreset_Advanced);
 }
 
+void test_prefs_db__units_distance(void) {
+#ifdef CONFIG_UNITS_DISTANCE_DEFAULT_KM
+  const UnitsDistance expected = UnitsDistance_KM;
+  const UnitsWind expected_wind = UnitsWind_KmH;
+  const UnitsTemperature expected_temperature = UnitsTemperature_Celsius;
+  const uint8_t other = UnitsDistance_Miles;
+#else
+  const UnitsDistance expected = UnitsDistance_Miles;
+  const UnitsWind expected_wind = UnitsWind_Mph;
+  const UnitsTemperature expected_temperature = UnitsTemperature_Fahrenheit;
+  const uint8_t other = UnitsDistance_KM;
+#endif
+  const char *key = "unitsDistance";
+
+  // Nothing stored yet: the configured default, which wind and temperature follow
+  cl_assert_equal_i(shell_prefs_get_units_distance(), expected);
+  cl_assert_equal_i(shell_prefs_get_units_wind(), expected_wind);
+  cl_assert_equal_i(shell_prefs_get_units_temperature(), expected_temperature);
+
+  prv_insert_from_phone(key, &other, sizeof(other));
+  cl_assert_equal_i(shell_prefs_get_units_distance(), other);
+
+  // An out of range unit falls back to the default, also in the backing store
+  const uint8_t invalid = UnitsDistanceCount;
+  prv_insert_from_phone(key, &invalid, sizeof(invalid));
+  cl_assert_equal_i(shell_prefs_get_units_distance(), expected);
+  uint8_t stored;
+  cl_assert_equal_i(prefs_db_read((uint8_t *)key, strlen(key), &stored, 1), 0);
+  cl_assert_equal_i(stored, expected);
+}
+
 void test_prefs_db__insights_style_from_phone(void) {
   cl_assert_equal_i(activity_prefs_get_insights_style(), ActivityInsightsStyle_Standard);
 

@@ -243,6 +243,22 @@ config BACKLIGHT_STANDARD_INTENSITY
       shell preferences. The light service scales it to the board hardware
       maximum. Saved brightness preferences take precedence.
 
+choice UNITS_DISTANCE_DEFAULT
+    prompt "Default distance units"
+    default UNITS_DISTANCE_DEFAULT_MILES
+    help
+      Distance units of a watch whose user has not chosen any. Wind
+      speed and temperature follow them until set on their own. A
+      saved preference takes precedence.
+
+config UNITS_DISTANCE_DEFAULT_MILES
+    bool "Miles"
+
+config UNITS_DISTANCE_DEFAULT_KM
+    bool "Kilometres"
+
+endchoice
+
 config DYNAMIC_BACKLIGHT
     bool "Dynamic backlight"
     help
