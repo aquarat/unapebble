@@ -166,6 +166,20 @@ bool sport_engine_lap(SportEngine *engine) {
   return true;
 }
 
+uint32_t sport_engine_set_auto(SportEngine *engine, bool auto_pause, uint32_t auto_lap_mm) {
+  engine->cfg.auto_pause = auto_pause;
+  engine->cfg.auto_lap_mm = auto_lap_mm;
+  engine->below_s = 0;
+  engine->above_s = 0;
+
+  if (!auto_pause && engine->state == SportState_AutoPaused) {
+    engine->state = SportState_Running;
+    return SportEvent_AutoResume;
+  }
+
+  return 0;
+}
+
 bool sport_engine_is_active(const SportEngine *engine) {
   return engine->state == SportState_Running || engine->state == SportState_Paused ||
          engine->state == SportState_AutoPaused;

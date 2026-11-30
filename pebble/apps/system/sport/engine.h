@@ -215,6 +215,11 @@ uint32_t sport_engine_tick(SportEngine *engine, const SportSample *sample);
 //! Close the current lap by hand. Returns false if it is empty.
 bool sport_engine_lap(SportEngine *engine);
 
+//! Change auto-pause and the auto-lap distance, at any time. Turning auto-pause off while
+//! auto-paused resumes: returns SportEvent_AutoResume then, 0 otherwise. A lap already longer
+//! than the new distance closes at the next tick.
+uint32_t sport_engine_set_auto(SportEngine *engine, bool auto_pause, uint32_t auto_lap_mm);
+
 bool sport_engine_is_active(const SportEngine *engine);
 
 //! Last lap closed, or NULL.

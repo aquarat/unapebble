@@ -351,6 +351,56 @@ void test_sport_engine__auto_pause_can_be_off(void) {
   cl_assert_equal_i(s_engine.total.timer_s, 60);
 }
 
+void test_sport_engine__auto_pause_turned_off_while_auto_paused_resumes(void) {
+  prv_start(&s_run_cfg);
+  prv_run(30, 3000, 0);
+  prv_run(4, 0, 0);
+  cl_assert_equal_i(s_engine.state, SportState_AutoPaused);
+  const uint32_t timer = s_engine.total.timer_s;
+
+  cl_assert_equal_i(sport_engine_set_auto(&s_engine, false, s_run_cfg.auto_lap_mm),
+                    SportEvent_AutoResume);
+  cl_assert_equal_i(s_engine.state, SportState_Running);
+  // Standing still counts from then on
+  cl_assert_equal_i(prv_run(20, 0, 0), 0);
+  cl_assert_equal_i(s_engine.state, SportState_Running);
+  cl_assert_equal_i(s_engine.total.timer_s, timer + 20);
+
+  // And back on: pauses again
+  cl_assert_equal_i(sport_engine_set_auto(&s_engine, true, s_run_cfg.auto_lap_mm), 0);
+  cl_assert(prv_run(4, 0, 0) & SportEvent_AutoPause);
+}
+
+void test_sport_engine__auto_pause_change_leaves_manual_pause_alone(void) {
+  prv_start(&s_run_cfg);
+  prv_run(10, 3000, 0);
+  sport_engine_pause(&s_engine, true);
+
+  cl_assert_equal_i(sport_engine_set_auto(&s_engine, false, 0), 0);
+  cl_assert_equal_i(s_engine.state, SportState_Paused);
+}
+
+void test_sport_engine__auto_lap_changed_during_a_lap(void) {
+  SportEngineConfig cfg = s_run_cfg;
+  cfg.auto_pause = false;
+  cfg.auto_lap_mm = 0;
+  prv_start(&cfg);
+
+  // 1.5 km with no auto-lap, then every kilometre: the lap closes at once at 1 km
+  prv_run(500, 3000, 0);
+  cl_assert_equal_i(s_engine.num_laps, 0);
+  sport_engine_set_auto(&s_engine, false, 1000000);
+  cl_assert(prv_run(1, 3000, 0) & SportEvent_Lap);
+  cl_assert_equal_i(s_engine.num_laps, 1);
+  cl_assert_equal_i(s_engine.laps[0].stats.distance_mm, 1000000);
+  cl_assert_equal_i(s_engine.lap.stats.distance_mm, 503000);
+
+  // Off again: no more laps
+  sport_engine_set_auto(&s_engine, false, 0);
+  prv_run(400, 3000, 0);
+  cl_assert_equal_i(s_engine.num_laps, 1);
+}
+
 void test_sport_engine__manual_pause_drops_what_moves_meanwhile(void) {
   prv_start(&s_run_cfg);
   prv_run(30, 3000, 0);
