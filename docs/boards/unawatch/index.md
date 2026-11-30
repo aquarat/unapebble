@@ -412,7 +412,9 @@ from the draws above:
 Use of the watch adds to it: an animation draws 10 mA, and the frontlight,
 not measured, more.
 A slot build forces the developer access on (`CONFIG_DEV_USB_FORCE`), so on
-battery it keeps the USB powered and stays out of Stop; an installed debug
+battery it keeps the USB powered and stays out of Stop, unless it is also
+built with `CONFIG_DEV_USB_FOLLOW_VBUS`, as the field test's image is
+({doc}`field-test`, decision 261130-134442-02); an installed debug
 build follows VBUS, and a release build has no USB.
 
 Where the rest of the 1 mA goes is not known yet: the CPU in Stop 2 should
@@ -792,6 +794,7 @@ setting (`CONFIG_DEV_USB`): {doc}`tether` too.
 | **Stand-ins, which nothing feeds** | Ambient light, microphone and die temperature are simulators |
 | **Runs on a watch, from the tether slot: the workouts' USB drive** | On Linux: the drive of FIT files, alone in a release build and beside the developer access in a debug one, its files identical to `workouts.py`'s, a workout saved while attached showing up, eject ({doc}`workouts`, decision 261128-142600-01). **macOS does not show it yet**: the Mac reads the device's descriptors and does not configure it; there, `workouts.py` over the developer access of a debug build gets the files. Windows not tried |
 | **Runs on a watch, from the tether slot: the heart rate sensor** | The PAH8316 found at boot (product `0x8311`) with its supplies off; on the desk, through the HRM manager with `hrm plugged allow`, its FIFO read once a second with no error, its supplies on only while sampling and off again after, and no heart rate reported with nothing on the sensor (see [](#unawatch-sensors)). The Run app and the Workout app turn it on and the workout service sets the run scene; after a workout it stayed on, as PebbleOS keeps it for 10 minutes to catch the recovery, and a subscription's expiry turns it off (tried with one of a minute). Heart rate on Health's and the workouts' screens not seen: the activity service, which carries it there, stops while the watch is plugged in. **Not yet worn**: whether the heart rate, the intervals and HRV are right, the pulse gate's threshold and the touch value on skin need the watch on a wrist |
+| **Runs on a watch, from the tether slot: the field test app** | On the desk, plugged in, with `hrm plugged allow` and made-up strap readings: each of the eight tests' steps, logs, results and the PPG trace, the hand-over to Run and back, and the logs downloaded with `fieldtest.py` ({doc}`field-test`). **Not yet worn or outdoors**: it is the tool for those tests |
 | **Off** | No buzzer. No GNSS fix seen yet: the watch has only been indoors. SpO2 is an uncalibrated shell experiment only |
 | **Unknown** | Whether the haptics work: their rail and driver have not been checked on the watch. The panel is round, and the computed round mask fits it (see the photos) |
 
@@ -988,5 +991,6 @@ phone.md
 hardware.md
 tether.md
 workouts.md
+field-test.md
 decisions/index.md
 ```
