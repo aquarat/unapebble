@@ -6,18 +6,20 @@
 # GitHub is a push mirror of the Forgejo repository (git push --mirror), which
 # deletes any ref made here, so releases only use tags that come from Forgejo:
 # "unawatch-latest", which Forgejo's own release job moves to each main build,
-# and v* tags. Pushes to main and pull requests only build; the rolling
-# release is published when the mirror moves unawatch-latest, on the commit it
-# points at (decision 261127-144548-02).
+# and v* tags. The rolling release is published when the mirror moves
+# unawatch-latest, on the commit it points at (decision 261127-144548-02).
+#
+# Every pushed branch and every pull request builds too, and keeps the
+# firmware as a workflow artifact for 90 days, linked from the run's summary
+# (decision 261130-171725-01).
 
 name: UNA Watch firmware
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*', 'unawatch-latest']
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +27,9 @@ permissions:
 
 concurrency:
   group: unawatch-${{ github.ref }}
-  # A newer commit supersedes a branch build; a release run is left to finish.
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # Each pushed commit keeps its build; a newer commit of a pull request
+  # supersedes the older one's.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   firmware:
@@ -42,6 +45,7 @@ jobs:
       CCACHE_MAXSIZE: 500M
     outputs:
       version: ${{ steps.version.outputs.version }}
+      debug-artifact: ${{ steps.package.outputs.debug }}
     steps:
       # actions/checkout needs git in the image for a real clone.
       - name: Install git
@@ -108,6 +112,7 @@ jobs:
           make -C tools/una/tether OUT="$PWD/build-tether" VERSION="$VERSION" all test
 
       - name: Package
+        id: package
         run: |
           mkdir -p out
           name="unapebble_${BOARD}_${VERSION}"
@@ -129,14 +134,78 @@ jobs:
             -C "$PWD/build-tether" experiments
           (cd out && sha256sum -- * > SHA256SUMS)
           ls -l out
+          # What a user installs: the .ota alone, with its checksum.
+          mkdir -p firmware
+          cp "out/$name.ota" firmware/
+          (cd firmware && sha256sum -- "$name.ota" > SHA256SUMS)
+          {
+            echo "firmware=$name"
+            echo "debug=${name}_debug"
+            echo "sha256=$(cut -d' ' -f1 firmware/SHA256SUMS)"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Store
+      # The firmware alone, for installing.
+      - name: Store the firmware
+        id: store
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unawatch-firmware
+          name: ${{ steps.package.outputs.firmware }}
+          path: firmware
+          if-no-files-found: error
+          retention-days: 90
+
+      # Everything a release carries: the .ota again, the ELF, HEX and log
+      # dictionary to debug it, and the tether stub.
+      - name: Store the debug files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.debug }}
           path: out
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
+
+      # Untrusted text (branch names) only through the environment.
+      - name: Summary
+        env:
+          NAME: ${{ steps.package.outputs.firmware }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          ARTIFACT_URL: ${{ steps.store.outputs.artifact-url }}
+          REF: ${{ github.head_ref || github.ref_name }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if [ -n "$PR" ]; then
+            # A pull request builds its merge into the base branch.
+            from="pull request [#$PR]($repo_url/pull/$PR), branch \`$REF\` at \`${HEAD_SHA:0:12}\`, merged into its base"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            from="tag \`$REF\`"
+          else
+            from="branch \`$REF\`"
+          fi
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## UNA Watch firmware $VERSION
+
+          | | |
+          | --- | --- |
+          | Commit | [\`$GITHUB_SHA\`]($repo_url/commit/$GITHUB_SHA) |
+          | From | $from |
+          | Version | \`$VERSION\` |
+          | Firmware | \`$NAME.ota\` |
+          | SHA-256 | \`$SHA256\` |
+
+          **Download:** [$NAME]($ARTIFACT_URL) (a .zip with the .ota and SHA256SUMS; GitHub asks you to sign in). Without a GitHub account: [nightly.link/…/$NAME.zip](https://nightly.link/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/$NAME.zip), a third-party service that hands out GitHub's own download link; check the SHA-256 above. Builds are kept for 90 days. The latest build of main is also on the [unawatch-latest release]($repo_url/releases/tag/unawatch-latest).
+
+          **To install:**
+
+          1. Turn the watch off, then hold the power button for 4 s as it turns on: the bootloader menu appears.
+          2. Connect USB and copy the \`.ota\` from the .zip to the root of the drive that appears.
+          3. Eject the drive, unplug, and choose **Continue**. The bootloader installs the firmware and starts it; settings, apps and logs are kept.
+
+          To go back, install UNA's own \`.ota\` the same way. Experimental firmware: see [the board's documentation]($repo_url/blob/main/docs/boards/unawatch/index.md).
+
+          The ELF, HEX, log dictionary and tether stub of this build are in the \`${NAME}_debug\` artifact.
+          EOF
 
   # Runs no code from the repository: it only uploads what the build stored.
   publish:
@@ -152,7 +221,7 @@ jobs:
       - name: Fetch the build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unawatch-firmware
+          name: ${{ needs.firmware.outputs.debug-artifact }}
           path: out
 
       - name: Publish
