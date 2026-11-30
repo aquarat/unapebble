@@ -154,8 +154,9 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # Everything a release carries: the .ota again, the ELF, HEX and log
-      # dictionary to debug it, and the tether stub.
+      # Everything a release carries: the .ota again, the ELF and HEX (and
+      # the log dictionary, when the build has one) to debug it, and the
+      # tether stub.
       - name: Store the debug files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -165,11 +166,15 @@ jobs:
           retention-days: 90
 
       # Untrusted text (branch names) only through the environment.
+      # The summary shows to signed-in viewers only; the artifact list, with
+      # each .zip's digest, shows to everyone.
       - name: Summary
+        shell: bash
         env:
           NAME: ${{ steps.package.outputs.firmware }}
           SHA256: ${{ steps.package.outputs.sha256 }}
           ARTIFACT_URL: ${{ steps.store.outputs.artifact-url }}
+          ZIP_DIGEST: ${{ steps.store.outputs.artifact-digest }}
           REF: ${{ github.head_ref || github.ref_name }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -192,9 +197,10 @@ jobs:
           | From | $from |
           | Version | \`$VERSION\` |
           | Firmware | \`$NAME.ota\` |
-          | SHA-256 | \`$SHA256\` |
+          | .ota SHA-256 | \`$SHA256\` |
+          | .zip SHA-256 | \`${ZIP_DIGEST#sha256:}\` |
 
-          **Download:** [$NAME]($ARTIFACT_URL) (a .zip with the .ota and SHA256SUMS; GitHub asks you to sign in). Without a GitHub account: [nightly.link/…/$NAME.zip](https://nightly.link/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/$NAME.zip), a third-party service that hands out GitHub's own download link; check the SHA-256 above. Builds are kept for 90 days. The latest build of main is also on the [unawatch-latest release]($repo_url/releases/tag/unawatch-latest).
+          **Download:** [$NAME]($ARTIFACT_URL), a .zip with the .ota and SHA256SUMS, kept for 90 days. GitHub asks you to sign in to download it. Without a GitHub account, [the same .zip through nightly.link](https://nightly.link/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/$NAME.zip): a third-party service that hands out GitHub's own download link, so check the SHA-256 above. The latest build of main is also on the [unawatch-latest release]($repo_url/releases/tag/unawatch-latest).
 
           **To install:**
 
@@ -204,7 +210,7 @@ jobs:
 
           To go back, install UNA's own \`.ota\` the same way. Experimental firmware: see [the board's documentation]($repo_url/blob/main/docs/boards/unawatch/index.md).
 
-          The ELF, HEX, log dictionary and tether stub of this build are in the \`${NAME}_debug\` artifact.
+          The \`${NAME}_debug\` artifact has what a release carries: the .ota with its ELF and HEX, and the tether stub.
           EOF
 
   # Runs no code from the repository: it only uploads what the build stored.
