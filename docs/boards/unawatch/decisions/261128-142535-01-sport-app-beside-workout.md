@@ -30,3 +30,7 @@ duration for a sport activity includes auto-paused time. Stopping still
 shows the workout service's "way to go" notification over the sport
 summary. Both apps can't run a workout at once: a sport started while the
 Workout app has one runs without heart rate and steps.
+
+Since 261130-110613-05, Health's duration leaves out auto-paused time and
+the notification is not shown; since 261130-110613-04, a sport is not
+started while the Workout app has a workout, and says why.
