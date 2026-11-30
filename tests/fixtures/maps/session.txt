@@ -1,0 +1,6 @@
+frame 0 at=0 len=2 HELLO version=1
+frame 1 at=4 len=11 BEGIN kind=2 size=88 crc=0x74cc5bcf
+frame 2 at=17 len=35 DATA offset=0 len=30 crc=0x7b8dadc2
+frame 3 at=54 len=34 DATA offset=30 len=29 crc=0x2dc8dfca
+frame 4 at=90 len=34 DATA offset=59 len=29 crc=0xab939995
+frame 5 at=126 len=1 END

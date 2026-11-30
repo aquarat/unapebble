@@ -1,0 +1,27 @@
+level 0 z=14 e=10 x0=8580 y0=5735 cols=2 rows=2
+level 1 z=12 e=10 x0=2145 y0=1433 cols=1 rows=1
+tile 0 0 0 bytes=101
+poly 1 rings=2
+ring 100,100 600,100 600,600 100,600
+ring 200,200 200,400 400,400 400,200
+poly 3 rings=1
+ring 700,700 1024,700 1024,1024
+poly 5 rings=1
+ring 650,50 690,50 690,80 650,80
+line 10 0,0 1,1 1023,1023
+line 13 -20,500 300,520 1040,530
+point 24 512,300 name=Zürich
+point 27 1023,0
+tile 0 0 1 bytes=62
+poly 2 rings=1 name=Wald – Üto
+ring 0,0 300,0 300,300 0,300
+line 8 -32,-5 250,400 500,1055 name=Limmat
+line 18 1056,10 -31,990
+tile 0 1 1 bytes=33
+point 25 900,950 name=Café 東京
+point 26 10,20 name=Enge
+tile 1 0 0 bytes=39
+poly 2 rings=1
+ring 10,10 200,10 100,150
+line 18 0,512 1023,600
+point 24 535,335 name=Zürich

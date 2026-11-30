@@ -66,3 +66,13 @@ if(_sport_fit_decoders EQUAL 0)
 else()
   message(STATUS "fitdecode and fitparse not found: test_sport_fit_decode left out")
 endif()
+
+pbl_clar_test(test_sport_map
+  SOURCES
+    pebble/apps/system/sport/geo.c
+    pebble/apps/system/sport/mapdraw.c
+    pebble/apps/system/sport/mapfile.c
+    pebble/apps/system/sport/route.c
+    pebble/apps/system/sport/track.c
+  LIBS m
+)
