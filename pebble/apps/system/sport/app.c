@@ -3,6 +3,7 @@
 
 #include "engine.h"
 #include "fields.h"
+#include "nav.h"
 #include "profile.h"
 #include "recorder.h"
 #include "sensors.h"
@@ -94,6 +95,15 @@ static SportApp *s_app;
 
 static GColor prv_accent(void) {
   return PBL_IF_COLOR_ELSE((GColor){.argb = s_app->profile->accent_argb8}, GColorWhite);
+}
+
+// The sport's screens, then the map.
+static uint8_t prv_num_screens(void) {
+  return s_app->profile->num_screens + 1;
+}
+
+static bool prv_on_map(void) {
+  return s_app->screen == s_app->profile->num_screens;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -193,8 +203,7 @@ static void prv_draw_status(GContext *ctx, GRect safe) {
   } else {
     char clock[8];
     snprintf(clock, sizeof(clock), "%u:%02u", s_app->fields.hour, s_app->fields.minute);
-    snprintf(text, sizeof(text), "%s  %u/%u", clock, s_app->screen + 1,
-             s_app->profile->num_screens);
+    snprintf(text, sizeof(text), "%s  %u/%u", clock, s_app->screen + 1, prv_num_screens());
   }
 
   if (!gcolor_equal(bg, GColorClear)) {
@@ -264,8 +273,18 @@ static void prv_draw_lap_popup(GContext *ctx, GRect safe) {
 static void prv_active_update_proc(Layer *layer, GContext *ctx) {
   const GRect bounds = layer_get_bounds_by_value(layer);
   const GRect safe = prv_safe_rect(bounds);
-  const SportScreen *screen = &s_app->profile->screens[s_app->screen];
   const int16_t top = (int16_t)(safe.origin.y + STATUS_TOP + STATUS_H);
+
+  if (prv_on_map()) {
+    sport_nav_draw(ctx, bounds, safe, top);
+    prv_draw_status(ctx, safe);
+    if (s_app->popup_timer != NULL) {
+      prv_draw_lap_popup(ctx, safe);
+    }
+    return;
+  }
+
+  const SportScreen *screen = &s_app->profile->screens[s_app->screen];
   const int16_t bottom = (int16_t)(safe.origin.y + safe.size.h - PBL_IF_ROUND_ELSE(14, 2));
   const int16_t row_h = (int16_t)((bottom - top) / screen->num_fields);
 
@@ -576,6 +595,7 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
         // Auto-paused time does not count in Health either; the steps, to resume on, still do
         workout_service_set_auto_paused(s_app->engine.state == SportState_AutoPaused);
       }
+      sport_nav_tick(&sample, s_app->engine.state == SportState_Running);
       sport_recorder_sample(&s_app->engine, &sample, time_s);
       sport_recorder_rr(&sample, time_s);
       if (events & SportEvent_Lap) {
@@ -751,15 +771,28 @@ static void prv_push_ready_window(void) {
 // Activity window: UP/DOWN screens, SELECT stop, BACK lap
 
 static void prv_active_up(ClickRecognizerRef recognizer, void *context) {
-  const uint8_t n = s_app->profile->num_screens;
+  const uint8_t n = prv_num_screens();
 
   s_app->screen = (uint8_t)((s_app->screen + n - 1) % n);
   layer_mark_dirty(s_app->active_layer);
 }
 
 static void prv_active_down(ClickRecognizerRef recognizer, void *context) {
-  s_app->screen = (uint8_t)((s_app->screen + 1) % s_app->profile->num_screens);
+  s_app->screen = (uint8_t)((s_app->screen + 1) % prv_num_screens());
   layer_mark_dirty(s_app->active_layer);
+}
+
+// Held on the map: Up zooms in, Down out.
+static void prv_active_zoom(ClickRecognizerRef recognizer, void *context) {
+  if (!prv_on_map()) {
+    return;
+  }
+  const bool in = click_recognizer_get_button_id(recognizer) == BUTTON_ID_UP;
+  if (sport_nav_zoom(in ? 1 : -1)) {
+    layer_mark_dirty(s_app->active_layer);
+  } else {
+    vibes_short_pulse();
+  }
 }
 
 static void prv_active_select(ClickRecognizerRef recognizer, void *context) {
@@ -785,6 +818,8 @@ static void prv_active_back(ClickRecognizerRef recognizer, void *context) {
 static void prv_active_click_config(void *context) {
   window_single_click_subscribe(BUTTON_ID_UP, prv_active_up);
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_active_down);
+  window_long_click_subscribe(BUTTON_ID_UP, 0, prv_active_zoom, NULL);
+  window_long_click_subscribe(BUTTON_ID_DOWN, 0, prv_active_zoom, NULL);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_active_select);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_active_back);
 }
@@ -1075,6 +1110,9 @@ static void prv_resume_activity(void) {
   sport_journal_scan_init(&scan, 0);
   while (sport_journal_reader_next(r, &rec) == 1) {
     sport_journal_scan_add(&scan, &rec);
+    if (rec.type == SportJournalType_Sample && (rec.flags & SportJournalSampleFlag_Fix)) {
+      sport_nav_restore_point(rec.sample.lat_e7, rec.sample.lon_e7);
+    }
     if (rec.type == SportJournalType_Event && rec.event == SportJournalEvent_Lap) {
       if (num_laps < SPORT_ENGINE_MAX_LAPS) {
         SportLap *lap = &e->laps[num_laps];
@@ -1189,6 +1227,7 @@ static void prv_init(const SportProfile *profile) {
 
   workout_service_frontend_opened();
   sport_sensors_init(profile->sensors);
+  sport_nav_init(profile->accent_argb8, s_app->fields.unit_mm);
   prv_check_unfinished();
   if (!s_app->resume_offered) {
     prv_end_orphan_workout();
@@ -1209,6 +1248,7 @@ static void prv_deinit(void) {
   tick_timer_service_unsubscribe();
   // Leaving mid-activity saves it.
   prv_finish(true);
+  sport_nav_deinit();
   sport_sensors_deinit();
   workout_service_frontend_closed();
   app_free(s_app);
