@@ -61,6 +61,30 @@
         </div>
         <progress id="sendprog" max="1" value="0" hidden></progress>
         <p id="sendinfo" class="muted"></p>
+
+        <h2>5. Satellite data (optional)</h2>
+        <p>
+          Predicted GPS orbits help the watch find its first fix in seconds, outdoors, instead of a minute
+          or more. They come from MediaTek's public EPO file (GPS, 30 days, renewed daily), fetched through
+          this site; the watch takes the days you choose from now. Send them like a map, with the watch on
+          its <b>Load maps</b> screen.
+        </p>
+        <div class="row">
+          <button id="getepo" type="button">Get satellite data</button>
+          <label
+            >Days
+            <select id="epodays">
+              <option value="3">3</option>
+              <option value="7" selected>7</option>
+              <option value="14">14</option>
+            </select></label
+          >
+        </div>
+        <p id="epoinfo" class="muted"></p>
+        <div class="row">
+          <button id="sendepo" type="button" disabled>Send satellite data</button>
+          <button id="delepo" type="button" disabled>Delete the watch's satellite data</button>
+        </div>
         <pre id="log" aria-live="polite"></pre>
 
         <details>

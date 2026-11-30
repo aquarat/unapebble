@@ -15,6 +15,7 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
 import { Geom } from '../classes.js';
+import { buildUepo, hourToUnix, parseEpo, SET_HOURS, type Epo } from '../epo.js';
 import { buildMap, estimateBytes, MAX_TILES, planLevels, plannedTiles, totalTiles, type BuildResult } from '../convert.js';
 import { tileCount, type BBox } from '../mercator.js';
 import { Cancelled, Kind, MapsClient, STATUS_TEXT, uploadWithResume, WatchError, type Info, type Transport } from '../protocol.js';
@@ -51,6 +52,11 @@ const ui = {
   delroute: $<HTMLButtonElement>('delroute'),
   sendprog: $<HTMLProgressElement>('sendprog'),
   sendinfo: $('sendinfo'),
+  getepo: $<HTMLButtonElement>('getepo'),
+  epodays: $<HTMLSelectElement>('epodays'),
+  epoinfo: $('epoinfo'),
+  sendepo: $<HTMLButtonElement>('sendepo'),
+  delepo: $<HTMLButtonElement>('delepo'),
   log: $('log'),
 };
 
@@ -58,16 +64,28 @@ const state: {
   bbox: BBox | null;
   map: { bytes: Uint8Array; name: string } | null;
   route: { bytes: Uint8Array; name: string } | null;
+  epo: { epo: Epo; published: number } | null;
   link: { kind: 'ble'; dev: BluetoothDevice } | { kind: 'usb'; dev: USBDevice } | null;
   transport: Transport | null;
   info: Info | null;
   busy: boolean;
   abort: AbortController | null;
-} = { bbox: null, map: null, route: null, link: null, transport: null, info: null, busy: false, abort: null };
+} = { bbox: null, map: null, route: null, epo: null, link: null, transport: null, info: null, busy: false, abort: null };
 
 function log(s: string): void {
   const t = new Date().toLocaleTimeString();
   ui.log.textContent = `${t} ${s}\n${ui.log.textContent ?? ''}`.slice(0, 20000);
+}
+
+const day = (unixS: number) => new Date(unixS * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** "5 days left", from a Unix time it holds until. */
+function left(end: number): string {
+  const s = end - Date.now() / 1000;
+  if (s <= 0) return 'expired';
+  if (s < 86400) return `${Math.floor(s / 3600)} hours left`;
+  const d = Math.floor(s / 86400);
+  return `${d} day${d === 1 ? '' : 's'} left`;
 }
 
 const kb = (n: number) => (n < 1e6 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
@@ -357,8 +375,9 @@ function showInfo(i: Info): void {
   ui.linkinfo.innerHTML =
     `Connected over ${state.link?.kind === 'ble' ? 'Bluetooth' : 'USB'}. ` +
     (i.allowed ? '' : '<b class="bad">The watch is not on its Load maps screen.</b> ') +
-    `Map on the watch: ${cur(i.mapSize)}; route: ${cur(i.routeSize)}. ` +
-    `Room for ${kb(i.free)}; largest map ${kb(i.largestMap)}.`;
+    `Map on the watch: ${cur(i.mapSize)}; route: ${cur(i.routeSize)}; satellite data: ` +
+    (i.epo === null ? 'not taken by this firmware' : i.epo.size ? left(i.epo.end) : 'none') +
+    `. Room for ${kb(i.free)}; largest map ${kb(i.largestMap)}.`;
   ui.linkinfo.classList.remove('muted');
   updateArea();
 }
@@ -399,8 +418,13 @@ function updateButtons(): void {
   ui.sendroute.disabled = !linked || !state.route || state.busy;
   ui.delmap.disabled = !linked || state.busy;
   ui.delroute.disabled = !linked || state.busy;
+  const epoTaken = state.info?.epo !== null;
+  ui.sendepo.disabled = !linked || !state.epo || state.busy || !epoTaken;
+  ui.delepo.disabled = !linked || state.busy || !epoTaken;
   ui.cancel.disabled = !state.abort;
 }
+
+const kindName = (kind: number) => (kind === Kind.Map ? 'map' : kind === Kind.Route ? 'route' : 'satellite data');
 
 async function send(kind: number, bytes: Uint8Array): Promise<void> {
   state.busy = true;
@@ -408,7 +432,7 @@ async function send(kind: number, bytes: Uint8Array): Promise<void> {
   updateButtons();
   ui.sendprog.hidden = false;
   ui.sendprog.value = 0;
-  const what = kind === Kind.Map ? 'map' : 'route';
+  const what = kindName(kind);
   const t0 = performance.now();
   try {
     await uploadWithResume(transport, kind, bytes, {
@@ -442,7 +466,7 @@ ui.sendroute.onclick = () => state.route && send(Kind.Route, state.route.bytes);
 ui.cancel.onclick = () => state.abort?.abort();
 
 async function remove(kind: number): Promise<void> {
-  const what = kind === Kind.Map ? 'map' : 'route';
+  const what = kindName(kind);
   if (!confirm(`Delete the ${what} stored on the watch?`)) return;
   state.busy = true;
   updateButtons();
@@ -462,5 +486,46 @@ async function remove(kind: number): Promise<void> {
 
 ui.delmap.onclick = () => remove(Kind.Map);
 ui.delroute.onclick = () => remove(Kind.Route);
+ui.delepo.onclick = () => remove(Kind.Epo);
+
+// ---- Satellite data ---------------------------------------------------------
+
+ui.getepo.onclick = async () => {
+  ui.getepo.disabled = true;
+  ui.epoinfo.textContent = 'Fetching…';
+  try {
+    const r = await fetch('/epo/EPO.DAT', { cache: 'no-cache' });
+    if (!r.ok) throw new Error((await r.text()) || `HTTP ${r.status}`);
+    const epo = parseEpo(new Uint8Array(await r.arrayBuffer()));
+    const modified = Date.parse(r.headers.get('X-EPO-Last-Modified') ?? '');
+    state.epo = { epo, published: Number.isNaN(modified) ? 0 : Math.floor(modified / 1000) };
+    const end = hourToUnix(epo.firstHour + epo.sets * SET_HOURS);
+    ui.epoinfo.textContent =
+      `GPS orbit predictions${state.epo.published ? `, published ${day(state.epo.published)}` : ''}: ` +
+      `${day(hourToUnix(epo.firstHour))} to ${day(end)} (${left(end)}).`;
+    log('got the satellite data');
+  } catch (e) {
+    state.epo = null;
+    ui.epoinfo.textContent = `Could not get the satellite data: ${(e as Error).message}`;
+  } finally {
+    ui.getepo.disabled = false;
+    updateButtons();
+  }
+};
+
+ui.sendepo.onclick = () => {
+  if (!state.epo) return;
+  try {
+    const u = buildUepo(state.epo.epo, {
+      nowS: Date.now() / 1000,
+      days: Number(ui.epodays.value),
+      sourceUtc: state.epo.published,
+    });
+    ui.epoinfo.textContent = `Sending ${day(u.start)} to ${day(u.end)}.`;
+    void send(Kind.Epo, u.bytes);
+  } catch (e) {
+    ui.epoinfo.textContent = (e as Error).message;
+  }
+};
 
 updateButtons();
