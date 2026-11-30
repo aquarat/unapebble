@@ -1,14 +1,16 @@
 /* SPDX-FileCopyrightText: 2026 The unapebble authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include "config.h"
 #include "engine.h"
 #include "fields.h"
+#include "mapdraw.h"
+#include "menu.h"
 #include "nav.h"
 #include "profile.h"
 #include "recorder.h"
 #include "sensors.h"
 #include "store.h"
-#include "strap_ui.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -57,11 +59,17 @@ typedef enum SportPhase {
 
 typedef struct SportApp {
   const SportProfile *profile;
+  //! The screens and settings, from the menu.
+  SportConfig cfg;
+  SportMenuHost menu_host;
   SportEngine engine;
   SportFieldContext fields;
   SportPhase phase;
   uint8_t countdown;
+  //! The screen shown, among those shown.
   uint8_t screen;
+  //! Up and Down zoom the map until Back.
+  bool zoom_mode;
   bool start_anyway;
   bool had_fix;
   bool workout;
@@ -97,13 +105,19 @@ static GColor prv_accent(void) {
   return PBL_IF_COLOR_ELSE((GColor){.argb = s_app->profile->accent_argb8}, GColorWhite);
 }
 
-// The sport's screens, then the map.
+// The screens shown, in the order the menu set.
 static uint8_t prv_num_screens(void) {
-  return s_app->profile->num_screens + 1;
+  return sport_config_num_shown(&s_app->cfg);
+}
+
+static const SportConfigScreen *prv_current_screen(void) {
+  const int i = sport_config_shown(&s_app->cfg, s_app->screen);
+
+  return &s_app->cfg.screens[i >= 0 ? i : 0];
 }
 
 static bool prv_on_map(void) {
-  return s_app->screen == s_app->profile->num_screens;
+  return prv_current_screen()->kind == SportScreenKind_Map;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -166,9 +180,13 @@ static void prv_draw_field(GContext *ctx, SportMetric metric, GRect band) {
   char value[16];
   const char *unit = sport_metric_unit(metric, s_app->fields.unit_mm);
 
-  snprintf(label, sizeof(label), "%s%s%s", sport_metric_label(metric), unit[0] ? " " : "", unit);
+  // A half-width field of four: the label alone
+  const bool narrow = band.size.w < 120;
+
+  snprintf(label, sizeof(label), "%s%s%s", sport_metric_label(metric),
+           unit[0] && !narrow ? " " : "", narrow ? "" : unit);
   // Which heart rate is live
-  if (metric == SportMetric_HeartRate && s_app->fields.has_hr) {
+  if (metric == SportMetric_HeartRate && s_app->fields.has_hr && !narrow) {
     const size_t n = strlen(label);
     snprintf(&label[n], sizeof(label) - n, "  %s",
              s_app->fields.hr_source == SportHrSource_Strap ? "STRAP" : "WRIST");
@@ -194,7 +212,10 @@ static void prv_draw_status(GContext *ctx, GRect safe) {
   char text[24];
   GColor bg = GColorClear;
 
-  if (e->state == SportState_AutoPaused) {
+  if (s_app->zoom_mode && prv_on_map()) {
+    snprintf(text, sizeof(text), "ZOOM %u m", g_sport_map_scales_m[sport_nav_get_scale()]);
+    bg = prv_accent();
+  } else if (e->state == SportState_AutoPaused) {
     snprintf(text, sizeof(text), "AUTO PAUSE");
     bg = PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorWhite);
   } else if (e->state == SportState_Paused) {
@@ -284,25 +305,38 @@ static void prv_active_update_proc(Layer *layer, GContext *ctx) {
     return;
   }
 
-  const SportScreen *screen = &s_app->profile->screens[s_app->screen];
+  const SportScreen *screen = &prv_current_screen()->data;
   const int16_t bottom = (int16_t)(safe.origin.y + safe.size.h - PBL_IF_ROUND_ELSE(14, 2));
-  const int16_t row_h = (int16_t)((bottom - top) / screen->num_fields);
+  // Four fields: one on top, two side by side in the middle, where the circle is widest, one
+  // at the bottom. Otherwise a row each.
+  const bool split = screen->num_fields == 4;
+  const uint8_t rows = split ? 3 : screen->num_fields;
+  const int16_t row_h = (int16_t)((bottom - top) / rows);
+  uint8_t field = 0;
 
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, &bounds);
 
   prv_draw_status(ctx, safe);
 
-  for (size_t i = 0; i < screen->num_fields; i++) {
-    const int16_t y0 = (int16_t)(top + row_h * i);
+  graphics_context_set_stroke_color(ctx, GColorDarkGray);
+  for (uint8_t r = 0; r < rows; r++) {
+    const int16_t y0 = (int16_t)(top + row_h * r);
     const GRect band = prv_band(safe, y0, (int16_t)(y0 + row_h));
 
-    if (i > 0) {
-      graphics_context_set_stroke_color(ctx, GColorDarkGray);
+    if (r > 0) {
       graphics_draw_line(ctx, GPoint(band.origin.x + 8, y0),
                          GPoint(band.origin.x + band.size.w - 8, y0));
     }
-    prv_draw_field(ctx, screen->fields[i], band);
+    if (split && r == 1) {
+      const int16_t half = (int16_t)(band.size.w / 2);
+      const int16_t mid = (int16_t)(band.origin.x + half);
+      graphics_draw_line(ctx, GPoint(mid, y0 + 6), GPoint(mid, y0 + row_h - 6));
+      prv_draw_field(ctx, screen->fields[field++], GRect(band.origin.x + 2, y0, half - 5, row_h));
+      prv_draw_field(ctx, screen->fields[field++], GRect(mid + 3, y0, half - 5, row_h));
+    } else {
+      prv_draw_field(ctx, screen->fields[field++], band);
+    }
   }
 
   if (s_app->popup_timer != NULL) {
@@ -314,15 +348,17 @@ static void prv_active_update_proc(Layer *layer, GContext *ctx) {
 // Ready screen: wait for GPS, then start
 
 // The heart rate strap: connected, looked for, or how to pair one.
+// Otherwise, how to open the menu.
 static void prv_draw_strap_line(GContext *ctx, GRect band, const SportSensorsStatus *st) {
-#ifdef CONFIG_SERVICE_HR_STRAP
   char line[40];
   GColor color = GColorLightGray;
 
-  if (!(s_app->profile->sensors & SportSensor_Hr) || s_app->phase != SportPhase_Ready) {
+  if (s_app->phase != SportPhase_Ready) {
     return;
   }
-  switch (st->strap) {
+  snprintf(line, sizeof(line), "Hold UP: menu");
+#ifdef CONFIG_SERVICE_HR_STRAP
+  switch ((s_app->profile->sensors & SportSensor_Hr) ? st->strap : SportStrapStatus_None) {
     case SportStrapStatus_Connected:
       if (s_app->fields.has_hr && s_app->fields.hr_source == SportHrSource_Strap) {
         snprintf(line, sizeof(line), "%s  %u bpm", st->strap_name, s_app->fields.hr_bpm);
@@ -335,13 +371,15 @@ static void prv_draw_strap_line(GContext *ctx, GRect band, const SportSensorsSta
       snprintf(line, sizeof(line), "Looking for the HR strap");
       break;
     default:
-      snprintf(line, sizeof(line), "UP: pair a HR strap");
+      if (s_app->profile->sensors & SportSensor_Hr) {
+        snprintf(line, sizeof(line), "Hold UP: menu, HR strap");
+      }
       break;
   }
+#endif
   graphics_context_set_text_color(ctx, color);
   graphics_draw_text(ctx, line, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), band,
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-#endif
 }
 
 // Whether the Workout app holds the workout service, which runs one workout at a time.
@@ -629,6 +667,7 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
     case SportPhase_Done:
       break;
   }
+  sport_menu_tick();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -690,12 +729,12 @@ static void prv_ready_select(ClickRecognizerRef recognizer, void *context) {
   }
 }
 
-static void prv_ready_up(ClickRecognizerRef recognizer, void *context) {
-#ifdef CONFIG_SERVICE_HR_STRAP
-  if (s_app->phase == SportPhase_Ready && (s_app->profile->sensors & SportSensor_Hr)) {
-    sport_strap_ui_push(prv_accent());
+// Held Up: the menu, on the ready screen as during the activity.
+static void prv_menu_click(ClickRecognizerRef recognizer, void *context) {
+  if (s_app->phase == SportPhase_Countdown) {
+    return;
   }
-#endif
+  sport_menu_push(&s_app->menu_host);
 }
 
 static void prv_ready_down(ClickRecognizerRef recognizer, void *context) {
@@ -736,7 +775,7 @@ static void prv_ready_click_config(void *context) {
   window_long_click_subscribe(BUTTON_ID_SELECT, 0, prv_ready_select_long, NULL);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_ready_back);
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_ready_down);
-  window_single_click_subscribe(BUTTON_ID_UP, prv_ready_up);
+  window_long_click_subscribe(BUTTON_ID_UP, 0, prv_menu_click, NULL);
 }
 
 static void prv_ready_load(Window *window) {
@@ -768,31 +807,35 @@ static void prv_push_ready_window(void) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Activity window: UP/DOWN screens, SELECT stop, BACK lap
+// Activity window: UP/DOWN screens, SELECT stop, BACK lap, UP held the menu; zooming the map, UP
+// and DOWN zoom and BACK ends it
+
+static void prv_zoom(int step) {
+  if (sport_nav_zoom(step)) {
+    layer_mark_dirty(s_app->active_layer);
+  } else {
+    vibes_short_pulse();
+  }
+}
 
 static void prv_active_up(ClickRecognizerRef recognizer, void *context) {
   const uint8_t n = prv_num_screens();
 
+  if (s_app->zoom_mode) {
+    prv_zoom(1);
+    return;
+  }
   s_app->screen = (uint8_t)((s_app->screen + n - 1) % n);
   layer_mark_dirty(s_app->active_layer);
 }
 
 static void prv_active_down(ClickRecognizerRef recognizer, void *context) {
-  s_app->screen = (uint8_t)((s_app->screen + 1) % prv_num_screens());
-  layer_mark_dirty(s_app->active_layer);
-}
-
-// Held on the map: Up zooms in, Down out.
-static void prv_active_zoom(ClickRecognizerRef recognizer, void *context) {
-  if (!prv_on_map()) {
+  if (s_app->zoom_mode) {
+    prv_zoom(-1);
     return;
   }
-  const bool in = click_recognizer_get_button_id(recognizer) == BUTTON_ID_UP;
-  if (sport_nav_zoom(in ? 1 : -1)) {
-    layer_mark_dirty(s_app->active_layer);
-  } else {
-    vibes_short_pulse();
-  }
+  s_app->screen = (uint8_t)((s_app->screen + 1) % prv_num_screens());
+  layer_mark_dirty(s_app->active_layer);
 }
 
 static void prv_active_select(ClickRecognizerRef recognizer, void *context) {
@@ -803,7 +846,13 @@ static void prv_active_select(ClickRecognizerRef recognizer, void *context) {
   prv_push_pause_menu();
 }
 
+static void prv_zoom_end(void);
+
 static void prv_active_back(ClickRecognizerRef recognizer, void *context) {
+  if (s_app->zoom_mode) {
+    prv_zoom_end();
+    return;
+  }
   if (s_app->engine.state == SportState_Paused) {
     prv_push_pause_menu();
     return;
@@ -817,9 +866,8 @@ static void prv_active_back(ClickRecognizerRef recognizer, void *context) {
 
 static void prv_active_click_config(void *context) {
   window_single_click_subscribe(BUTTON_ID_UP, prv_active_up);
+  window_long_click_subscribe(BUTTON_ID_UP, 0, prv_menu_click, NULL);
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_active_down);
-  window_long_click_subscribe(BUTTON_ID_UP, 0, prv_active_zoom, NULL);
-  window_long_click_subscribe(BUTTON_ID_DOWN, 0, prv_active_zoom, NULL);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_active_select);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_active_back);
 }
@@ -1212,6 +1260,127 @@ static void prv_check_unfinished(void) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Settings, from the menu: they apply at once, the activity carries on
+
+static void prv_defaults(SportConfig *cfg) {
+  const SportProfile *p = s_app->profile;
+
+  sport_config_defaults(cfg, p->screens, p->num_screens, p->engine.auto_pause, p->auto_lap_units);
+}
+
+static uint32_t prv_auto_lap_mm(void) {
+  return (uint32_t)(((uint64_t)s_app->cfg.auto_lap_tenths * s_app->fields.unit_mm) / 10U);
+}
+
+static void prv_save_config(void) {
+  const int ret = sport_config_save((uint8_t)s_app->profile->type, &s_app->cfg);
+
+  if (ret != 0) {
+    PBL_LOG_WRN("settings not saved: %d", ret);
+  }
+}
+
+static void prv_apply_config(void) {
+  SportEngine *e = &s_app->engine;
+  const SportConfig *cfg = &s_app->cfg;
+  const uint32_t lap_mm = prv_auto_lap_mm();
+
+  if (e->cfg.auto_pause != cfg->auto_pause || e->cfg.auto_lap_mm != lap_mm) {
+    const uint32_t events = sport_engine_set_auto(e, cfg->auto_pause, lap_mm);
+    if ((events & SportEvent_AutoResume) && s_app->phase == SportPhase_Active) {
+      sport_recorder_event(SportJournalEvent_AutoResume, e->elapsed_s);
+      if (s_app->workout) {
+        workout_service_set_auto_paused(false);
+      }
+    }
+  }
+  sport_nav_set_route_shown(!cfg->route_off);
+
+  // The screen shown stays, or the last one if it went
+  if (s_app->screen >= prv_num_screens()) {
+    s_app->screen = (uint8_t)(prv_num_screens() - 1);
+  }
+  if (!prv_on_map()) {
+    s_app->zoom_mode = false;
+  }
+  if (s_app->active_layer != NULL) {
+    layer_mark_dirty(s_app->active_layer);
+  }
+  if (s_app->ready_layer != NULL) {
+    layer_mark_dirty(s_app->ready_layer);
+  }
+}
+
+static void prv_config_changed(void) {
+  prv_apply_config();
+  prv_save_config();
+}
+
+static void prv_reset_screens(void) {
+  SportConfig defaults;
+
+  prv_defaults(&defaults);
+  s_app->cfg.num_screens = defaults.num_screens;
+  memcpy(s_app->cfg.screens, defaults.screens, sizeof(defaults.screens));
+  prv_config_changed();
+}
+
+static bool prv_menu_active(void) {
+  return s_app->phase == SportPhase_Active;
+}
+
+static bool prv_menu_gnss_off(void) {
+  return s_app->gnss_off || s_app->phase == SportPhase_Done;
+}
+
+// From the menu: to the map, Up and Down zooming it.
+static void prv_zoom_start(void) {
+  sport_menu_close();
+  for (uint8_t n = 0; n < prv_num_screens(); n++) {
+    const int i = sport_config_shown(&s_app->cfg, n);
+    if (i >= 0 && s_app->cfg.screens[i].kind == SportScreenKind_Map) {
+      s_app->screen = n;
+      s_app->zoom_mode = true;
+      break;
+    }
+  }
+  if (s_app->active_layer != NULL) {
+    layer_mark_dirty(s_app->active_layer);
+  }
+}
+
+// The scale zoomed to is the next activity's too.
+static void prv_zoom_end(void) {
+  s_app->zoom_mode = false;
+  if (s_app->cfg.map_scale != sport_nav_get_scale()) {
+    s_app->cfg.map_scale = sport_nav_get_scale();
+    prv_save_config();
+  }
+  if (s_app->active_layer != NULL) {
+    layer_mark_dirty(s_app->active_layer);
+  }
+}
+
+static void prv_load_config(void) {
+  prv_defaults(&s_app->cfg);
+  // Corrupt or missing: the defaults
+  (void)sport_config_load((uint8_t)s_app->profile->type, &s_app->cfg);
+
+  s_app->menu_host = (SportMenuHost){
+    .cfg = &s_app->cfg,
+    .accent = prv_accent(),
+    .unit_mm = s_app->fields.unit_mm,
+    .pace = s_app->profile->pace,
+    .sensors = s_app->profile->sensors,
+    .active = prv_menu_active,
+    .gnss_off = prv_menu_gnss_off,
+    .changed = prv_config_changed,
+    .reset_screens = prv_reset_screens,
+    .zoom = prv_zoom_start,
+  };
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // Main
 
 static void prv_init(const SportProfile *profile) {
@@ -1222,12 +1391,16 @@ static void prv_init(const SportProfile *profile) {
   s_app->fields.engine = &s_app->engine;
   s_app->fields.unit_mm =
       shell_prefs_get_units_distance() == UnitsDistance_Miles ? SPORT_UNIT_MI_MM : SPORT_UNIT_KM_MM;
-  cfg.auto_lap_mm = profile->auto_lap_units * s_app->fields.unit_mm;
+  prv_load_config();
+  cfg.auto_pause = s_app->cfg.auto_pause;
+  cfg.auto_lap_mm = prv_auto_lap_mm();
   sport_engine_init(&s_app->engine, &cfg);
 
   workout_service_frontend_opened();
   sport_sensors_init(profile->sensors);
   sport_nav_init(profile->accent_argb8, s_app->fields.unit_mm);
+  sport_nav_set_scale(s_app->cfg.map_scale);
+  sport_nav_set_route_shown(!s_app->cfg.route_off);
   prv_check_unfinished();
   if (!s_app->resume_offered) {
     prv_end_orphan_workout();
@@ -1246,6 +1419,9 @@ static void prv_init(const SportProfile *profile) {
 
 static void prv_deinit(void) {
   tick_timer_service_unsubscribe();
+  if (s_app->zoom_mode) {
+    prv_zoom_end();
+  }
   // Leaving mid-activity saves it.
   prv_finish(true);
   sport_nav_deinit();

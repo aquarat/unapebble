@@ -41,10 +41,12 @@ typedef struct SportProfile {
   ActivitySessionType session_type;
   //! SportSensor bits.
   uint32_t sensors;
-  //! Auto-lap every this many km or miles, the user's unit; 0 for none.
+  //! Auto-lap every this many km or miles, the user's unit; 0 for none. A default: the menu
+  //! changes it.
   uint8_t auto_lap_units;
-  //! Filtering and auto-pause; auto_lap_mm is set from auto_lap_units.
+  //! Filtering and auto-pause; auto_lap_mm is set from the settings, auto_pause is the default.
   SportEngineConfig engine;
+  //! The data screens by default, the map after them; the menu changes them.
   const SportScreen *screens;
   uint8_t num_screens;
   //! Show paces, otherwise speeds, in lap alerts and the summary.

@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 The unapebble authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-// Heart rate straps, from the ready screen: the straps remembered, forgetting one, and pairing
+// Heart rate straps, from the Sport menu: the straps remembered, forgetting one, and pairing
 // one from a scan of the straps around, by name and signal.
 
 #include "strap_ui.h"
@@ -248,6 +248,25 @@ void sport_strap_ui_push(GColor accent) {
                                        .unload = prv_list_unload,
                                      });
   app_window_stack_push(window, true);
+}
+
+void sport_strap_ui_close(void) {
+  if (s_ui == NULL) {
+    return;
+  }
+  if (s_ui->scan_window != NULL) {
+    app_window_stack_remove(s_ui->scan_window, false);
+  }
+  // Frees the rest
+  app_window_stack_remove(s_ui->list_window, false);
+}
+
+#else
+
+void sport_strap_ui_push(GColor accent) {
+}
+
+void sport_strap_ui_close(void) {
 }
 
 #endif
