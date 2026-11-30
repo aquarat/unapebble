@@ -1,12 +1,12 @@
 /* SPDX-FileCopyrightText: 2026 The unapebble authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <clar.h>
+#include "ecc_nor.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#include "ecc_nor.h"
+#include <clar.h>
 
 // A flash as the STM32U5's: 8 KiB pages, words of 16 bytes each programmed once after an erase.
 // Next to it, the NOR flash the class expects, bytes ANDed by writes and 4 KiB subsectors

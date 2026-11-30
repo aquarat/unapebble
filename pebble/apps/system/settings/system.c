@@ -570,9 +570,9 @@ static void prv_debugging_draw_row_callback(GContext *ctx, const Layer *cell_lay
     subtitle_text = dev_usb_is_forced()     ? pbl_i18n_get("Always on", data)
                     : dev_usb_get_enabled() ? pbl_i18n_get("Enabled", data)
                                             : pbl_i18n_get("Disabled", data);
-  } else
+  }
 #endif
-      if (cell_index->row == DebuggingItemCoreDumpShortcut) {
+  if (cell_index->row == DebuggingItemCoreDumpShortcut) {
     subtitle_text = shell_prefs_can_coredump_on_request()
                         ? pbl_i18n_get("10 back-button presses", data)
                         : pbl_i18n_get("Disabled", data);

@@ -222,7 +222,8 @@ static void prv_thread(void *arg) {
 }
 
 static int prv_pin_init(const struct pbl_gpio *gpio, struct pbl_display_jdi_gpio_pin *pin) {
-  const struct pbl_gpio_stm32 *port = PBL_CONTAINER_OF(gpio->port, const struct pbl_gpio_stm32, port);
+  const struct pbl_gpio_stm32 *port =
+      PBL_CONTAINER_OF(gpio->port, const struct pbl_gpio_stm32, port);
   const bool active_low = (gpio->flags & PBL_GPIO_ACTIVE_LOW) != 0U;
   int ret;
 
@@ -295,8 +296,8 @@ static int prv_init(const struct pbl_display *disp) {
   // One write sets every data pin: they share a port, active high
   for (size_t i = 0U; ret == 0 && i < PBL_ARRAY_SIZE(jdi->data); i++) {
     ret = prv_pin_init(&jdi->data[i], &data[i]);
-    if (ret == 0 && (data[i].bsrr != data[0].bsrr ||
-                     (jdi->data[i].flags & PBL_GPIO_ACTIVE_LOW) != 0U)) {
+    if (ret == 0 &&
+        (data[i].bsrr != data[0].bsrr || (jdi->data[i].flags & PBL_GPIO_ACTIVE_LOW) != 0U)) {
       ret = -EINVAL;
     }
     pins[i] = jdi->data[i].pin;

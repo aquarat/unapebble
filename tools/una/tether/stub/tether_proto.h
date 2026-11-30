@@ -151,7 +151,8 @@ enum tether_usb_state {
 #define TETHER_INFO_SLOT_VALID    (1U << 5)
 #define TETHER_INFO_USB_FS_FORCED (1U << 6)
 #define TETHER_INFO_FLASH_OK      (1U << 7)
-/* PebbleOS answers, not the stub: no calls, no flashing (a reset goes back to the stub for those) */
+/* PebbleOS answers, not the stub: no calls, no flashing (a reset goes back to the stub for those)
+ */
 #define TETHER_INFO_PEBBLEOS (1U << 8)
 
 struct tether_info {

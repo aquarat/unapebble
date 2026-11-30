@@ -280,7 +280,8 @@ static uint32_t prv_run(const uint32_t *args, uint32_t nargs) {
     const uint32_t count = nargs > 1U ? args[1] : 1U;
     for (uint32_t k = 0U; k < count; k++) {
       if (k > 0U && (err = prv_read_block(17U, sector + k, s_block)) != 0U) {
-        tprintf("CMD17 sector %lu failed: %08lx\n", (unsigned long)(sector + k), (unsigned long)err);
+        tprintf("CMD17 sector %lu failed: %08lx\n", (unsigned long)(sector + k),
+                (unsigned long)err);
         return 8U;
       }
       tprintf("sector %lu:\n", (unsigned long)(sector + k));

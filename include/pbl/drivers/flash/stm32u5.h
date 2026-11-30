@@ -61,21 +61,21 @@ extern struct ecc_nor pbl_flash_stm32u5_nor;
  * @param _name Name.
  * @param _base Registers of the flash controller.
  */
-#define PBL_FLASH_STM32U5_DEFINE(sym, _name, _base)                                         \
-  PBL_FLASH_STATE_DEFINE(sym);                                                              \
-  static struct pbl_flash_stm32u5_state sym##_stm32u5_state;                                \
-  static const struct pbl_flash_geometry sym##_geometry = {                                 \
-    .size = CONFIG_FLASH_SIZE,                                                              \
-    .page_size = 16U,                                                                       \
-    .sector_size = PBL_KIB(64),                                                             \
-    .subsector_size = PBL_KIB(4),                                                           \
-    .sector_erase_ms = 27U,                                                                 \
-    .subsector_erase_ms = 4U,                                                               \
-  };                                                                                        \
-  PBL_DEVICE_INSTANCE(sym, struct pbl_flash_stm32u5, struct pbl_flash, flash) {             \
-    .flash = PBL_FLASH_INIT(sym, _name, nullptr, &pbl_flash_stm32u5_ops, &sym##_geometry,   \
-                            nullptr, nullptr),                                              \
-    .base = (_base), .nor = &pbl_flash_stm32u5_nor, .state = &sym##_stm32u5_state,          \
+#define PBL_FLASH_STM32U5_DEFINE(sym, _name, _base)                                                \
+  PBL_FLASH_STATE_DEFINE(sym);                                                                     \
+  static struct pbl_flash_stm32u5_state sym##_stm32u5_state;                                       \
+  static const struct pbl_flash_geometry sym##_geometry = {                                        \
+    .size = CONFIG_FLASH_SIZE,                                                                     \
+    .page_size = 16U,                                                                              \
+    .sector_size = PBL_KIB(64),                                                                    \
+    .subsector_size = PBL_KIB(4),                                                                  \
+    .sector_erase_ms = 27U,                                                                        \
+    .subsector_erase_ms = 4U,                                                                      \
+  };                                                                                               \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_flash_stm32u5, struct pbl_flash, flash) {                    \
+    .flash = PBL_FLASH_INIT(sym, _name, nullptr, &pbl_flash_stm32u5_ops, &sym##_geometry, nullptr, \
+                            nullptr),                                                              \
+    .base = (_base), .nor = &pbl_flash_stm32u5_nor, .state = &sym##_stm32u5_state,                 \
   }
 
 /** @} */
