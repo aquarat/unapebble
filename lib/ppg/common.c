@@ -146,3 +146,39 @@ float ppg_accel_deviation(float mean[3], bool *valid, const PPGAccelSample *s) {
   }
   return dev;
 }
+
+uint32_t ppg_variation_ppm(const int32_t *samples, size_t n) {
+  if (n < 3U) {
+    return 0U;
+  }
+
+  int64_t sum = 0;
+  for (size_t i = 0; i < n; i++) {
+    sum += samples[i];
+  }
+  const float mean = (float)sum / (float)n;
+  if (mean <= 0.0f) {
+    return 0U;
+  }
+
+  // Least squares on the samples less their mean, against x centred on the middle, so that the
+  // sums stay small enough for floats
+  const float xc = (float)(n - 1U) / 2.0f;
+  float sxx = 0.0f, sxy = 0.0f;
+  for (size_t i = 0; i < n; i++) {
+    const float x = (float)i - xc;
+    const float y = (float)((int64_t)samples[i] * (int64_t)n - sum) / (float)n;
+    sxx += x * x;
+    sxy += x * y;
+  }
+  const float slope = sxy / sxx;
+  float ss = 0.0f;
+  for (size_t i = 0; i < n; i++) {
+    const float x = (float)i - xc;
+    const float y = (float)((int64_t)samples[i] * (int64_t)n - sum) / (float)n;
+    const float d = y - slope * x;
+    ss += d * d;
+  }
+
+  return (uint32_t)(1e6f * sqrtf(ss / (float)n) / mean);
+}

@@ -365,4 +365,17 @@ void ppg_spo2_discontinuity(PPGSpO2 *spo2);
  */
 bool ppg_spo2_get(PPGSpO2 *spo2, PPGSpO2Result *result);
 
+/**
+ * @brief How much samples vary about their straight line, relative to their level.
+ *
+ * The RMS of the residual of a least-squares line, over the mean, in millionths: a pulse's share
+ * of the light, with the sensor's noise. With nothing on a sensor it is the noise alone, which a
+ * driver can use to tell that there is no pulse to measure.
+ *
+ * @param samples Raw counts, at least 3.
+ * @param n Number of samples.
+ * @return The variation in ppm; 0 for fewer than 3 samples or a level of 0 or less.
+ */
+uint32_t ppg_variation_ppm(const int32_t *samples, size_t n);
+
 /** @} */
