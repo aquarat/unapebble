@@ -22,10 +22,10 @@ unit, the buttons, the display, the haptics, storage on the eMMC and the
 battery: its charger and its fuel gauge, and the motion and environment
 sensors: the accelerometer, the magnetometer and the barometer, and the
 GNSS receiver, with GPS workouts recorded on the watch and exported as FIT
-files. Bluetooth runs on the BlueNRG-2's own stack: an Android phone with
+files on a USB drive the watch shows (Linux; not macOS yet). Bluetooth runs on the BlueNRG-2's own stack: an Android phone with
 Gadgetbridge pairs, sets the time and forwards notifications
 ({doc}`phone`, [](#unawatch-bluetooth)); the heart rate sensor
-and USB come next; see
+comes next; see
 [](#unawatch-status). The first port, with its storage in the embedded flash,
 boots on a watch, and so does the firmware with the storage on the eMMC,
 started from the tether slot: it ran 11 minutes without a reset.
@@ -597,9 +597,12 @@ which Strava, Garmin Connect, intervals.icu and the like import.
 How to record a workout and download it is in {doc}`workouts`, with
 screenshots. In short: Select starts, pauses and saves, Back closes a lap, Up
 and Down change the screen; a workout cut short by a restart is kept, and
-offered for resuming within 30 minutes; `tools/una/workouts.py` lists the
-workouts and downloads them as FIT files over the USB developer access, for
-now (decision 261128-095312-01).
+offered for resuming within 30 minutes. Plugged into a computer, the watch
+shows a read-only USB drive of the saved workouts as FIT files, computed as
+the computer reads it (`pebble/services/usb_drive`, `lib/vfat`, decision
+261128-142600-01): Linux shows it, macOS not yet. `tools/una/workouts.py`
+lists the workouts and downloads them over the USB developer access of debug
+builds (decision 261128-095312-01).
 
 ### On the watch
 
@@ -736,7 +739,8 @@ setting (`CONFIG_DEV_USB`): {doc}`tether` too.
 | **Runs on a watch, from the tether slot: Bluetooth** | On the BlueNRG-2's own stack, through its ACI, under NimBLE's host API (see [](#unawatch-bluetooth)): advertising, PebbleOS's GATT services read, written and subscribed to from a BlueZ central, pairing by numeric comparison and bonds that survive a restart, and the Pebble protocol over reversed PPoGATT (version and ping answered). Tried with Gadgetbridge on Android ({doc}`phone`); not yet with the Pebble app or an iPhone |
 | **Runs on a watch, from the tether slot: workouts** | Run recorded indoors on the receiver with the replayed route (`gnss replay`): start, laps, pause and resume, a restart in the middle (nothing lost but what an orderly restart writes anyway), resuming it from the app, saving; the receiver off after; the FIT file downloaded with `workouts.py` and decoded by fitdecode and fitparse. A Run started without a fix records, without positions; the watch lying still, it auto-paused after 4 s, as it should. The clock set from the receiver's time on a ready screen, from 2010 to the right UTC. Power while recording in [](#unawatch-power). Not yet outdoors: a real fix, the GNSS's time in a workout, distance and pace against a known course, steps and cadence while moving, an upload to Strava or Garmin Connect |
 | **Stand-ins, which nothing feeds** | Ambient light, microphone and die temperature are simulators |
-| **Off** | No heart rate or buzzer; USB only for development, so workouts come off only through the developer access. No GNSS fix seen yet: the watch has only been indoors |
+| **Runs on a watch, from the tether slot: the workouts' USB drive** | On Linux: the drive of FIT files, alone in a release build and beside the developer access in a debug one, its files identical to `workouts.py`'s, a workout saved while attached showing up, eject ({doc}`workouts`, decision 261128-142600-01). **macOS does not show it yet**: the Mac reads the device's descriptors and does not configure it; there, `workouts.py` over the developer access of a debug build gets the files. Windows not tried |
+| **Off** | No heart rate or buzzer. No GNSS fix seen yet: the watch has only been indoors |
 | **Unknown** | Whether the haptics work: their rail and driver have not been checked on the watch. The panel is round, and the computed round mask fits it (see the photos) |
 
 Things to watch on a first boot:
