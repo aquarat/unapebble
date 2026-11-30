@@ -7,6 +7,7 @@
 #include "recorder.h"
 #include "sensors.h"
 #include "store.h"
+#include "strap_ui.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -156,6 +157,12 @@ static void prv_draw_field(GContext *ctx, SportMetric metric, GRect band) {
   const char *unit = sport_metric_unit(metric, s_app->fields.unit_mm);
 
   snprintf(label, sizeof(label), "%s%s%s", sport_metric_label(metric), unit[0] ? " " : "", unit);
+  // Which heart rate is live
+  if (metric == SportMetric_HeartRate && s_app->fields.has_hr) {
+    const size_t n = strlen(label);
+    snprintf(&label[n], sizeof(label) - n, "  %s",
+             s_app->fields.hr_source == SportHrSource_Strap ? "STRAP" : "WRIST");
+  }
   sport_metric_format(metric, &s_app->fields, value, sizeof(value));
 
   graphics_context_set_text_color(ctx, prv_accent());
@@ -287,6 +294,37 @@ static void prv_active_update_proc(Layer *layer, GContext *ctx) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Ready screen: wait for GPS, then start
 
+// The heart rate strap: connected, looked for, or how to pair one.
+static void prv_draw_strap_line(GContext *ctx, GRect band, const SportSensorsStatus *st) {
+#ifdef CONFIG_SERVICE_HR_STRAP
+  char line[40];
+  GColor color = GColorLightGray;
+
+  if (!(s_app->profile->sensors & SportSensor_Hr) || s_app->phase != SportPhase_Ready) {
+    return;
+  }
+  switch (st->strap) {
+    case SportStrapStatus_Connected:
+      if (s_app->fields.has_hr && s_app->fields.hr_source == SportHrSource_Strap) {
+        snprintf(line, sizeof(line), "%s  %u bpm", st->strap_name, s_app->fields.hr_bpm);
+      } else {
+        snprintf(line, sizeof(line), "%s: no contact", st->strap_name);
+      }
+      color = PBL_IF_COLOR_ELSE(GColorGreen, GColorWhite);
+      break;
+    case SportStrapStatus_Searching:
+      snprintf(line, sizeof(line), "Looking for the HR strap");
+      break;
+    default:
+      snprintf(line, sizeof(line), "UP: pair a HR strap");
+      break;
+  }
+  graphics_context_set_text_color(ctx, color);
+  graphics_draw_text(ctx, line, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), band,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+#endif
+}
+
 // Whether the Workout app holds the workout service, which runs one workout at a time.
 static bool prv_workout_app_busy(void) {
   WorkoutServiceClient client;
@@ -320,6 +358,7 @@ static void prv_ready_update_proc(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, s_app->profile->name, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
                      prv_band(safe, cy - 80, cy - 46), GTextOverflowModeFill, GTextAlignmentCenter,
                      NULL);
+  prv_draw_strap_line(ctx, prv_band(safe, cy - 48, cy - 30), &st);
 
   if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
     graphics_context_set_text_color(ctx, GColorWhite);
@@ -488,6 +527,7 @@ static void prv_update_live(const SportSample *sample, const struct pbl_tm *now)
   f->has_hr = sample->flags & SportSampleFlag_Hr;
   f->hr_bpm = sample->hr_bpm;
   f->hr_zone = f->has_hr ? (uint8_t)hr_util_get_hr_zone(sample->hr_bpm) : 0;
+  f->hr_source = sample->hr_source;
   f->has_cadence = sample->flags & SportSampleFlag_Cadence;
   f->cadence = sample->cadence;
   f->has_power = sample->flags & SportSampleFlag_Power;
@@ -537,6 +577,7 @@ static void prv_tick_handler(struct pbl_tm *tick_time, TimeUnits units_changed) 
         workout_service_set_auto_paused(s_app->engine.state == SportState_AutoPaused);
       }
       sport_recorder_sample(&s_app->engine, &sample, time_s);
+      sport_recorder_rr(&sample, time_s);
       if (events & SportEvent_Lap) {
         sport_recorder_lap(sport_engine_last_lap(&s_app->engine), time_s);
       }
@@ -629,6 +670,14 @@ static void prv_ready_select(ClickRecognizerRef recognizer, void *context) {
   }
 }
 
+static void prv_ready_up(ClickRecognizerRef recognizer, void *context) {
+#ifdef CONFIG_SERVICE_HR_STRAP
+  if (s_app->phase == SportPhase_Ready && (s_app->profile->sensors & SportSensor_Hr)) {
+    sport_strap_ui_push(prv_accent());
+  }
+#endif
+}
+
 static void prv_ready_down(ClickRecognizerRef recognizer, void *context) {
   if (s_app->phase == SportPhase_Ready && s_app->resume_offered) {
     prv_end_orphan_workout();
@@ -667,6 +716,7 @@ static void prv_ready_click_config(void *context) {
   window_long_click_subscribe(BUTTON_ID_SELECT, 0, prv_ready_select_long, NULL);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_ready_back);
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_ready_down);
+  window_single_click_subscribe(BUTTON_ID_UP, prv_ready_up);
 }
 
 static void prv_ready_load(Window *window) {

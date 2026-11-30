@@ -8,6 +8,11 @@ pbl_clar_test(test_sport_engine
     pebble/apps/system/sport/fields.c
 )
 
+pbl_clar_test(test_sport_hr
+  SOURCES
+    pebble/apps/system/sport/hr.c
+)
+
 pbl_clar_test(test_sport_fit
   SOURCES
     pebble/apps/system/sport/fit.c
