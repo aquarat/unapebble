@@ -199,7 +199,7 @@ jobs:
 
           unapebble_tether_*.ota is the tethered stub, a USB debug monitor installed the same way; the _host.tar.gz has tether.py and bridge.py to drive it. See docs/boards/unawatch/tether.md.
 
-          Experimental: this firmware has not been tested on a watch.
+          Experimental: this firmware runs on the UNA Watch, but not everything in it has been tested there; see the status in docs/boards/unawatch/index.md.
 
           This repository is a read-only mirror of the development repository, which publishes the same build.
           EOF
