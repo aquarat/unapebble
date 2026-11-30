@@ -46,6 +46,9 @@
 #define ACI_OP_GAP_GET_BONDED_DEVICES  0xfca3U
 #define ACI_OP_GAP_NUMCMP_CONFIRM      0xfca5U
 #define ACI_OP_GAP_REMOVE_BONDED       0xfcaaU
+#define ACI_OP_GAP_CREATE_CONNECTION   0xfc9cU
+#define ACI_OP_GAP_TERMINATE_PROC      0xfc9dU
+#define ACI_OP_GAP_START_OBSERVATION   0xfca2U
 #define ACI_OP_GATT_INIT               0xfd01U
 #define ACI_OP_GATT_ADD_SERVICE        0xfd02U
 #define ACI_OP_GATT_ADD_CHAR           0xfd04U
@@ -88,6 +91,7 @@
 #define ACI_EVT_LINK 0x00U
 
 #define ACI_LE_CONN_COMPLETE     0x01U
+#define ACI_LE_ADV_REPORT        0x02U
 #define ACI_LE_CONN_UPDATE       0x03U
 #define ACI_LE_DATA_LEN_CHANGE   0x07U
 #define ACI_LE_ENH_CONN_COMPLETE 0x0aU
@@ -120,6 +124,15 @@
 #define ACI_VS_GATT_READ_PERMIT   0x0c14U
 #define ACI_VS_GATT_TX_POOL_AVAIL 0x0c16U
 #define ACI_VS_GATT_SERVER_CONF   0x0c17U
+
+// Procedure codes of aci_gap_proc_complete_event and aci_gap_terminate_gap_proc
+#define ACI_GAP_PROC_DIRECT_CONN 0x40U
+#define ACI_GAP_PROC_OBSERVATION 0x80U
+
+// aci_gap_init's roles
+#define ACI_GAP_ROLE_PERIPHERAL 0x01U
+#define ACI_GAP_ROLE_CENTRAL    0x04U
+#define ACI_GAP_ROLE_OBSERVER   0x08U
 
 // --- Status codes ------------------------------------------------------------------------------
 
@@ -213,6 +226,30 @@ bool aci_gap_conn_exists(uint16_t conn_handle);
 void aci_gap_set_mtu(uint16_t conn_handle, uint16_t mtu);
 /** The chip's GAP service and its Device Name characteristic, from aci_gap_init. */
 void aci_gap_name_handles(uint16_t *svc, uint16_t *name_chr);
+/** Calls the listeners, then cb; the latter's return. */
+int aci_gap_call(struct ble_gap_event *event, ble_gap_event_fn *cb, void *arg);
+
+// --- Observer and central (central.c) ----------------------------------------------------------
+
+void aci_central_init(void);
+/** Whether the chip took the central and observer roles at its set-up. */
+void aci_central_set_supported(bool supported);
+/** The chip went down: a scan or a connection under way ends. */
+void aci_central_reset(void);
+/** An LE Advertising Report event's parameters. */
+void aci_central_rx_adv_report(const uint8_t *p, size_t n);
+/**
+ * One report of an LE Advertising Report event, its fields together as the chip sends them, into
+ * desc, whose data points into p: its length, or 0 if it does not fit in n.
+ */
+size_t aci_central_parse_adv_report(const uint8_t *p, size_t n, struct ble_gap_disc_desc *desc);
+/**
+ * A connection complete event: whether it ends the connection procedure, and if it made a
+ * connection, the procedure's callback, which takes the connection; a failure is reported here.
+ */
+bool aci_central_conn_complete(uint8_t status, uint8_t role, ble_gap_event_fn **cb, void **arg);
+/** A vendor event of the procedures; false if not one. */
+bool aci_central_rx_vs(uint16_t code, const uint8_t *p, size_t n);
 
 // --- GATT server (gatts.c) ---------------------------------------------------------------------
 
