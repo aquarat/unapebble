@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-30 17:36 UTC
-- Decided by: agent
+- Decided by: agent; the owner accepted redistributing MediaTek's file (2026-11-30)
 
 ## Context
 The receiver takes Airoha's EPO records (261130-173626-01). UNA's kernel has no
@@ -33,8 +33,9 @@ server address; its phone app fetches the files. Checked on 2026-11-30:
   not cached. The rest of the site stays static assets; the Worker runs first
   only for `/epo/*`.
 - The page fetches it, checks it again, and sends the watch the days chosen.
-- The Worker change is harmless on its own (one new path), but is deployed
-  with the firmware that uses it, once that is tested on the watch.
+- The owner accepted the unclear terms (2026-11-30), and the Worker was
+  deployed that day, ahead of the watch tests: the one new path is harmless
+  on its own, and the page's section fails cleanly on firmware without it.
 
 ## Consequences
 GPS only. If MediaTek closes the file, the page says the data could not be
