@@ -35,6 +35,8 @@ static const uint8_t s_tags_spo2[] = {0x1aU, 0x0bU, 0x1cU, 0x0dU};
 
 static uint32_t s_power_off_ms;
 static bool s_trace;
+static PAH8316TraceFn s_trace_fn;
+static void *s_trace_ctx;
 
 ////////////////////////////////////////////////////////////////////////////////
 // Registers
@@ -290,6 +292,23 @@ static void prv_process(HRMDevice *dev, size_t n, const uint8_t *first_dac) {
 
   if (s_trace) {
     prv_trace(state, state->channels, n);
+  }
+  const PAH8316TraceFn trace_fn = s_trace_fn;
+  if (trace_fn != nullptr) {
+    PAH8316TraceBatch b = {
+      .batch = state->batches,
+      .profile = state->profile,
+      .channels = state->channels,
+      .n = (uint16_t)n,
+      .touch = state->touch_value,
+      .num_accel = (uint16_t)num_accel,
+      .accel = state->accel,
+    };
+    for (size_t ch = 0U; ch < state->channels && ch < 4U; ch++) {
+      b.samples[ch] = state->samples[ch];
+      b.dac[ch] = state->last_dac[ch];
+    }
+    trace_fn(&b, s_trace_ctx);
   }
 
   if (state->batches_since_start++ == 0U) {
@@ -602,6 +621,37 @@ bool hrm_is_enabled(HRMDevice *dev) {
 void hrm_set_activity_scene(HRMDevice *dev, HRMActivityScene scene) {
   // The algorithm finds the motion from the accelerometer; the scene is kept for the shell
   dev->state->scene = scene;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Status and trace, for tests and tools
+////////////////////////////////////////////////////////////////////////////////
+
+void pah8316_get_status(PAH8316Status *out) {
+  const HRMDeviceState *state = HRM->state;
+
+  *out = (PAH8316Status){
+    .initialized = state->initialized,
+    .powered = state->powered,
+    .profile = state->profile,
+    .touch = state->touch_value,
+    .variation_ppm = state->variation_median_ppm,
+    .hr = state->last_hr,
+    .dac = {state->last_dac[0], state->last_dac[1]},
+    .batches = state->batches,
+    .errors = state->fifo_errors,
+  };
+}
+
+bool pah8316_get_hrv_stats(PPGHrvStats *out) {
+  return ppg_hrv_stats(&HRM->state->hrv, out);
+}
+
+void pah8316_set_trace_sink(PAH8316TraceFn fn, void *context) {
+  if (fn != nullptr) {
+    s_trace_ctx = context;
+  }
+  s_trace_fn = fn;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

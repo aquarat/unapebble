@@ -110,4 +110,52 @@ typedef const struct HRMDevice {
   const struct pbl_regulator *led_supply;
 } HRMDevice;
 
+/** @brief What the driver sees now, for tests and tools. */
+typedef struct PAH8316Status {
+  bool initialized;
+  bool powered;
+  PAH8316Profile profile;
+  /** The chip's touch value, read with each batch. */
+  uint16_t touch;
+  /** Median variation of the last batches about their trend, ppm of the level. */
+  uint32_t variation_ppm;
+  /** The last heart rate estimate: 0 bpm while there is no pulse (the pulse gate). */
+  PPGHeartRateResult hr;
+  /** LED DAC of the first two channels. */
+  uint8_t dac[2];
+  uint32_t batches;
+  uint32_t errors;
+} PAH8316Status;
+
+/** @brief Get the driver's state. */
+void pah8316_get_status(PAH8316Status *out);
+
+/**
+ * @brief HRV statistics of the intervals the driver's estimator keeps.
+ * @return whether there are enough intervals for them.
+ */
+bool pah8316_get_hrv_stats(PPGHrvStats *out);
+
+/** @brief A batch of samples as read, for a trace. */
+typedef struct PAH8316TraceBatch {
+  uint32_t batch;
+  PAH8316Profile profile;
+  uint8_t channels;
+  /** Samples a channel. */
+  uint16_t n;
+  /** Normalised samples, by channel, before the channels are summed. */
+  const int32_t *samples[4];
+  uint8_t dac[4];
+  uint16_t touch;
+  /** Accelerometer samples given to the algorithms with the batch. */
+  uint16_t num_accel;
+  const PPGAccelSample *accel;
+} PAH8316TraceBatch;
+
+/** @brief Receives each batch, on the system work queue: it must be quick. */
+typedef void (*PAH8316TraceFn)(const PAH8316TraceBatch *batch, void *context);
+
+/** @brief Set, or with NULL clear, the receiver of every batch. */
+void pah8316_set_trace_sink(PAH8316TraceFn fn, void *context);
+
 /** @} */
