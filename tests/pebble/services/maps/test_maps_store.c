@@ -277,3 +277,118 @@ void test_maps_store__pointer_lost(void) {
   cl_assert_equal_i(sum.route.size, size);
   cl_assert(prv_exists("/maps/current"));
 }
+
+// Orbits ///////////////////////////////////////////////////////////////////////////////////////
+
+// GPS hour 411120: 2026-11-30 00:00 GPS, 2026-11-29 23:59:42 UTC
+#define EPO_HOUR 411120U
+
+void test_maps_store__orbits(void) {
+  const size_t size = prv_make_epo(s_file, EPO_HOUR, 28, 32, 3, "MediaTek EPO GPS");
+  struct maps_store_summary sum;
+  struct maps_store_info info;
+
+  cl_assert_equal_i(size, 64 + 28 * 32 * 72);
+  cl_assert_equal_i(prv_store(MapsKind_Epo, s_file, size, 4096), MapsStatus_Ok);
+  prv_read_current(MapsKind_Epo, s_read, size);
+  cl_assert_equal_m(s_read, s_file, size);
+
+  maps_store_get_summary(&sum);
+  cl_assert_equal_i(sum.epo.size, size);
+  cl_assert_equal_s(sum.epo.name, "MediaTek EPO GPS");
+  cl_assert_equal_i(sum.epo.count, 28);
+  cl_assert_equal_i(sum.epo.start_utc, 1795996800 - 18);
+  cl_assert_equal_i(sum.epo.end_utc, 1795996800 - 18 + 7 * 86400);
+  cl_assert_equal_i(sum.used, size);
+  s_ops->info(&info);
+  cl_assert_equal_i(info.size[2], size);
+  cl_assert_equal_i(info.epo_end, 1795996800 - 18 + 7 * 86400);
+
+  // A map beside it, and a reboot keeps both
+  const size_t msize = prv_make_map(s_read, 4, 4, 100, 1, "M");
+  cl_assert_equal_i(prv_store(MapsKind_Map, s_read, msize, 4096), MapsStatus_Ok);
+  fake_pfs_mount();
+  maps_store_init();
+  maps_store_get_summary(&sum);
+  cl_assert_equal_i(sum.epo.size, size);
+  cl_assert_equal_i(sum.map.size, msize);
+
+  cl_assert_equal_i(maps_store_remove(MapsKind_Epo), MapsStatus_Ok);
+  cl_assert(!prv_exists("/maps/epo.0"));
+  cl_assert(!prv_exists("/maps/epo.1"));
+}
+
+void test_maps_store__orbit_checks(void) {
+  size_t size;
+  uint32_t off;
+
+  // Not on a set's hour, no sets, a size not that of its records, an unknown flag, no system
+  const struct {
+    size_t at;
+    uint8_t value;
+  } bad[] = {{16, 0xF1}, {20, 0}, {22, 31}, {25, 1}, {24, 0}, {24, 0x20}};
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+    size = prv_make_epo(s_file, EPO_HOUR, 4, 32, 1, "Bad");
+    s_file[bad[i].at] = bad[i].value;
+    pbl_put_le32(pbl_crc32(0, &s_file[16], size - 16U), &s_file[12]);
+    cl_assert_equal_i(prv_store(MapsKind_Epo, s_file, size, 4096), MapsStatus_Format);
+  }
+
+  cl_assert_equal_i(s_ops->begin(MapsKind_Epo, MAPS_UEPO_MAX_SIZE + 72U, 0, &off),
+                    MapsStatus_TooBig);
+  cl_assert_equal_i(s_ops->begin(MapsKind_Epo, 63U, 0, &off), MapsStatus_Format);
+}
+
+void test_maps_store__orbit_sets(void) {
+  MapsUepoHeader h;
+
+  prv_make_epo(s_file, EPO_HOUR, 4, 32, 1, "Sets");
+  memcpy(&h, s_file, sizeof(h));
+  cl_assert_equal_i(maps_epo_set_for(&h, EPO_HOUR - 1U), -1);
+  cl_assert_equal_i(maps_epo_set_for(&h, EPO_HOUR), 0);
+  cl_assert_equal_i(maps_epo_set_for(&h, EPO_HOUR + 5U), 0);
+  cl_assert_equal_i(maps_epo_set_for(&h, EPO_HOUR + 6U), 1);
+  cl_assert_equal_i(maps_epo_set_for(&h, EPO_HOUR + 23U), 3);
+  cl_assert_equal_i(maps_epo_set_for(&h, EPO_HOUR + 24U), -1);
+
+  // Unix time to GPS hours and back, 18 leap seconds apart
+  cl_assert_equal_i(maps_epo_gps_hour(1795996800 - 18), EPO_HOUR);
+  cl_assert_equal_i(maps_epo_gps_hour(1795996800 - 19), EPO_HOUR - 1U);
+  cl_assert_equal_i(maps_epo_hour_utc(EPO_HOUR), 1795996800 - 18);
+}
+
+// A store of version 1, before the orbits: its pointer of 32 bytes is read, and replaced at the
+// next change
+void test_maps_store__pointer_of_version_1(void) {
+  const size_t size = prv_make_route(s_file, 100, "Old");
+  uint8_t ptr[32] = {'M', 'C', 'U', 'R', 1, 0xff, 0};
+  struct pbl_fs_file f;
+  struct maps_store_summary sum;
+
+  cl_assert_equal_i(prv_store(MapsKind_Route, s_file, size, 512), MapsStatus_Ok);
+  // The route in slot 0, as version 1 would have had it
+  cl_assert(prv_exists("/maps/route.0"));
+  pbl_put_le32((uint32_t)size, &ptr[16]);
+  pbl_put_le32(pbl_crc32(0, s_file, size), &ptr[20]);
+  pbl_put_le32(pbl_crc32(0, ptr, 28), &ptr[28]);
+  cl_assert(pbl_fs_open(&f, "/maps/current", PBL_FS_O_REPLACE | PBL_FS_O_CREATE) >= 0);
+  cl_assert_equal_i(pbl_fs_truncate(&f, 32), 0);
+  cl_assert_equal_i(pbl_fs_write(&f, ptr, 32), 32);
+  cl_assert_equal_i(pbl_fs_close(&f), 0);
+
+  fake_pfs_mount();
+  maps_store_init();
+  maps_store_get_summary(&sum);
+  cl_assert_equal_i(sum.route.size, size);
+  cl_assert_equal_i(sum.map.size, 0);
+  cl_assert_equal_i(sum.epo.size, 0);
+
+  // Orbits stored: the pointer of version 2 keeps the route
+  const size_t esize = prv_make_epo(s_read, EPO_HOUR, 2, 32, 1, "E");
+  cl_assert_equal_i(prv_store(MapsKind_Epo, s_read, esize, 4096), MapsStatus_Ok);
+  fake_pfs_mount();
+  maps_store_init();
+  maps_store_get_summary(&sum);
+  cl_assert_equal_i(sum.route.size, size);
+  cl_assert_equal_i(sum.epo.size, esize);
+}

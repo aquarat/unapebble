@@ -49,6 +49,9 @@ static MapsKind prv_kind(const char *s) {
   if (strcmp(s, "route") == 0) {
     return MapsKind_Route;
   }
+  if (strcmp(s, "epo") == 0) {
+    return MapsKind_Epo;
+  }
 
   return (MapsKind)0;
 }
@@ -74,6 +77,10 @@ static int prv_info(const struct pbl_shell *sh, size_t argc, char **argv) {
   pbl_shell_print(
       sh, "route %" PRIu32 " bytes crc %08" PRIx32 " \"%s\" %" PRIu32 " points %" PRIu32 " m",
       s.route.size, s.route.crc, s.route.name, s.route.count, s.route.length_dm / 10U);
+  pbl_shell_print(sh,
+                  "epo %" PRIu32 " bytes crc %08" PRIx32 " \"%s\" %" PRIu32 " sets, %lld to %lld",
+                  s.epo.size, s.epo.crc, s.epo.name, s.epo.count, (long long)s.epo.start_utc,
+                  (long long)s.epo.end_utc);
   pbl_shell_print(
       sh, "used %" PRIu32 ", largest map %" PRIu32 ", free %" PRIu32 ", generation %" PRIu32,
       s.used, s.map_cap, s.free, maps_store_generation());
@@ -86,7 +93,7 @@ static int prv_delete(const struct pbl_shell *sh, size_t argc, char **argv) {
   MapsStatus st;
 
   if (kind == 0) {
-    pbl_shell_error(sh, "expected map or route");
+    pbl_shell_error(sh, "expected map, route or epo");
     return -EINVAL;
   }
   st = maps_service_delete(kind);
@@ -114,7 +121,7 @@ PBL_SHELL_SUBCMD_ADD(sub_maps, rx, nullptr, "Frames in, base64; prints the watch
                      prv_rx, 1, 1);
 PBL_SHELL_SUBCMD_ADD(sub_maps, allow, nullptr, "Allow transfers, as the Load maps screen: on|off",
                      prv_allow, 2, 0);
-PBL_SHELL_SUBCMD_ADD(sub_maps, info, nullptr, "The stored map and route", prv_info, 1, 0);
-PBL_SHELL_SUBCMD_ADD(sub_maps, delete, nullptr, "Delete the map or the route: map|route",
-                     prv_delete, 2, 0);
+PBL_SHELL_SUBCMD_ADD(sub_maps, info, nullptr, "The stored map, route and orbits", prv_info, 1, 0);
+PBL_SHELL_SUBCMD_ADD(sub_maps, delete, nullptr,
+                     "Delete the map, the route or the orbits: map|route|epo", prv_delete, 2, 0);
 PBL_SHELL_CMD_ARG_REGISTER(maps, sub_maps, "Map and route transfers", prv_status, 1, 0);

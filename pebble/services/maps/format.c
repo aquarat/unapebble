@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 The unapebble authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-// The headers of map and route files, checked against the size they come with
+// The headers of map, route and orbit files, checked against the size they come with
 // (docs/boards/unawatch/maps-format.md).
 
 #include "maps_priv.h"
@@ -23,7 +23,7 @@ const char *maps_status_text(MapsStatus status) {
     [MapsStatus_NoTransfer] = "No transfer",
     [MapsStatus_Offset] = "Wrong offset",
     [MapsStatus_TooBig] = "Too big",
-    [MapsStatus_Format] = "Not a map or route",
+    [MapsStatus_Format] = "Not a file the watch reads",
   };
 
   return (size_t)status < sizeof(s_text) / sizeof(s_text[0]) && s_text[status] != nullptr
@@ -32,7 +32,9 @@ const char *maps_status_text(MapsStatus status) {
 }
 
 size_t maps_format_head_len(MapsKind kind, uint32_t size) {
-  const size_t want = kind == MapsKind_Map ? MAPS_HEAD_LEN : MAPS_URTE_HEADER_SIZE;
+  const size_t want = kind == MapsKind_Map     ? MAPS_HEAD_LEN
+                      : kind == MapsKind_Route ? MAPS_URTE_HEADER_SIZE
+                                               : MAPS_UEPO_HEADER_SIZE;
 
   return PBL_MIN(want, (size_t)size);
 }
@@ -80,6 +82,41 @@ static MapsStatus prv_check_route(const uint8_t *h, size_t len, uint32_t size) {
   return MapsStatus_Ok;
 }
 
+static MapsStatus prv_check_epo(const uint8_t *h, size_t len, uint32_t size) {
+  uint32_t first;
+  uint32_t sets;
+  uint32_t per_set;
+
+  if (len < MAPS_UEPO_HEADER_SIZE || memcmp(h, MAPS_UEPO_MAGIC, 4) != 0 ||
+      pbl_get_le16(&h[4]) != MAPS_UEPO_VERSION || pbl_get_le16(&h[6]) != MAPS_UEPO_HEADER_SIZE ||
+      pbl_get_le32(&h[8]) != size || size > MAPS_UEPO_MAX_SIZE) {
+    return MapsStatus_Format;
+  }
+
+  first = pbl_get_le32(&h[16]);
+  sets = pbl_get_le16(&h[20]);
+  per_set = pbl_get_le16(&h[22]);
+  // No flags are defined: a file with any is of a later version
+  if (first % MAPS_EPO_SET_HOURS != 0U || first > 0xFFFFFFU || sets < 1U || per_set < 1U ||
+      per_set > MAPS_UEPO_MAX_PER_SET || h[24] == 0U || (h[24] & ~MAPS_UEPO_SYSTEMS_ALL) != 0U ||
+      h[25] != 0U || size != MAPS_UEPO_HEADER_SIZE + sets * per_set * MAPS_EPO_RECORD_LEN) {
+    return MapsStatus_Format;
+  }
+
+  return MapsStatus_Ok;
+}
+
+int maps_epo_set_for(const MapsUepoHeader *h, uint32_t gps_hour) {
+  const uint32_t block = gps_hour - gps_hour % MAPS_EPO_SET_HOURS;
+
+  if (block < h->first_hour ||
+      block >= h->first_hour + (uint32_t)h->num_sets * MAPS_EPO_SET_HOURS) {
+    return -1;
+  }
+
+  return (int)((block - h->first_hour) / MAPS_EPO_SET_HOURS);
+}
+
 MapsStatus maps_format_check(MapsKind kind, const uint8_t *head, size_t len, uint32_t size) {
   if (len < 20U) {
     return MapsStatus_Format;
@@ -90,6 +127,8 @@ MapsStatus maps_format_check(MapsKind kind, const uint8_t *head, size_t len, uin
       return len >= MAPS_UMAP_HEADER_SIZE ? prv_check_map(head, len, size) : MapsStatus_Format;
     case MapsKind_Route:
       return prv_check_route(head, len, size);
+    case MapsKind_Epo:
+      return prv_check_epo(head, len, size);
     default:
       return MapsStatus_Invalid;
   }
@@ -110,10 +149,17 @@ void maps_format_summary(MapsKind kind, const uint8_t *head, size_t len,
     out->min_lon_e7 = (int32_t)pbl_get_le32(&head[24]);
     out->max_lat_e7 = (int32_t)pbl_get_le32(&head[28]);
     out->max_lon_e7 = (int32_t)pbl_get_le32(&head[32]);
-  } else {
+  } else if (kind == MapsKind_Route) {
     memcpy(out->name, &head[24], MAPS_NAME_LEN);
     out->count = pbl_get_le32(&head[16]);
     out->length_dm = pbl_get_le32(&head[20]);
+  } else {
+    const uint32_t first = pbl_get_le32(&head[16]);
+
+    memcpy(out->name, &head[40], MAPS_NAME_LEN);
+    out->count = pbl_get_le16(&head[20]);
+    out->start_utc = maps_epo_hour_utc(first);
+    out->end_utc = maps_epo_hour_utc(first + out->count * MAPS_EPO_SET_HOURS);
   }
   out->name[MAPS_NAME_LEN] = '\0';
 }

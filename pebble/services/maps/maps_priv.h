@@ -11,7 +11,7 @@
 #include <pbl/services/maps_service.h>
 
 // INFO's payload
-#define MAPS_INFO_LEN 32U
+#define MAPS_INFO_LEN 44U
 // Windows: Bluetooth's fits the RAM of its queue; USB and the console stream
 #define MAPS_WINDOW_BLE    8192U
 #define MAPS_WINDOW_STREAM 16384U
@@ -20,7 +20,7 @@
 #define MAPS_STAGE_LEN 4096U
 // A route's largest file
 #define MAPS_ROUTE_MAX_SIZE (MAPS_URTE_HEADER_SIZE + 8U * MAPS_URTE_MAX_POINTS)
-// What a header check needs of a file's start: the map's header and level table
+// What a header check needs of a file's start, at most: the map's header and level table
 #define MAPS_HEAD_LEN (MAPS_UMAP_HEADER_SIZE + MAPS_UMAP_MAX_LEVELS * MAPS_UMAP_LEVEL_SIZE)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -41,8 +41,10 @@ void maps_format_summary(MapsKind kind, const uint8_t *head, size_t len,
 // The store, as the protocol drives it
 
 struct maps_store_info {
-  uint32_t size[2];
-  uint32_t crc[2];
+  uint32_t size[MAPS_NUM_KINDS];
+  uint32_t crc[MAPS_NUM_KINDS];
+  //! The end of the orbits' time, Unix time, 0 for none.
+  int64_t epo_end;
   uint32_t free;
   uint32_t map_cap;
 };

@@ -1,12 +1,13 @@
 /* SPDX-FileCopyrightText: 2026 The unapebble authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-// The map and the route in the filesystem. PFS has fixed-size files, no rename, one open per file,
-// and removing an open file is fatal, so each kind has two slot files, /maps/map.0 and .1 (likewise
-// route), and a small pointer file, /maps/current, says which slot is current: written with
-// PBL_FS_O_REPLACE, it switches atomically, and a restart keeps either the old or the new. A new
-// file goes to the other slot; the slot it replaces is deleted at once, or when its reader closes
-// it, or at the next transfer. Slots the pointer does not name are deleted at boot.
+// The map, the route and the orbits in the filesystem. PFS has fixed-size files, no rename, one
+// open per file, and removing an open file is fatal, so each kind has two slot files, /maps/map.0
+// and .1 (likewise route and epo), and a small pointer file, /maps/current, says which slot is
+// current: written with PBL_FS_O_REPLACE, it switches atomically, and a restart keeps either the
+// old or the new. A new file goes to the other slot; the slot it replaces is deleted at once, or
+// when its reader closes it, or at the next transfer. Slots the pointer does not name are deleted
+// at boot.
 
 #include "maps_priv.h"
 
@@ -29,8 +30,10 @@ PBL_LOG_MODULE_DECLARE(service_maps, CONFIG_SERVICE_MAPS_LOG_LEVEL);
 
 #define POINTER_PATH    "/maps/current"
 #define POINTER_MAGIC   "MCUR"
-#define POINTER_VERSION 1U
-#define POINTER_LEN     32U
+// Version 1 had the map and the route, in 32 bytes
+#define POINTER_VERSION 2U
+#define POINTER_LEN     48U
+#define POINTER_V1_LEN  32U
 #define NO_SLOT         0xffU
 
 #ifdef CONFIG_APP_SPORT_FREE_RESERVE_KIB
@@ -55,7 +58,7 @@ struct prv_kind {
 };
 
 static PBL_MUTEX_DEFINE(s_lock);
-static struct prv_kind s_kinds[2];
+static struct prv_kind s_kinds[MAPS_NUM_KINDS];
 static atomic_uint s_generation;
 
 // The file being written: the worker's alone
@@ -72,11 +75,19 @@ static struct {
 static uint8_t s_buf[READ_CHUNK];
 
 static struct prv_kind *prv_kind(MapsKind kind) {
-  return &s_kinds[kind == MapsKind_Route ? 1 : 0];
+  return &s_kinds[kind - MapsKind_Map];
+}
+
+static MapsKind prv_kind_of(size_t k) {
+  return (MapsKind)(MapsKind_Map + k);
+}
+
+static const char *prv_name(MapsKind kind) {
+  return kind == MapsKind_Map ? "map" : kind == MapsKind_Route ? "route" : "epo";
 }
 
 static void prv_path(char *out, size_t len, MapsKind kind, uint8_t slot) {
-  snprintf(out, len, "/maps/%s.%u", kind == MapsKind_Map ? "map" : "route", (unsigned int)slot);
+  snprintf(out, len, "/maps/%s.%u", prv_name(kind), (unsigned int)slot);
 }
 
 static bool prv_exists(const char *path) {
@@ -104,7 +115,7 @@ static int prv_write_pointer(void) {
 
   memcpy(buf, POINTER_MAGIC, 4);
   buf[4] = POINTER_VERSION;
-  for (size_t k = 0; k < 2U; k++) {
+  for (size_t k = 0; k < MAPS_NUM_KINDS; k++) {
     buf[5U + k] = s_kinds[k].cur;
     pbl_put_le32(s_kinds[k].sum.size, &buf[8U + 8U * k]);
     pbl_put_le32(s_kinds[k].sum.crc, &buf[12U + 8U * k]);
@@ -128,18 +139,29 @@ static int prv_write_pointer(void) {
   return pbl_fs_close(&f);
 }
 
-static bool prv_read_pointer(uint8_t buf[POINTER_LEN]) {
+// The kinds the pointer file holds, 0 without a good one
+static size_t prv_read_pointer(uint8_t buf[POINTER_LEN]) {
   struct pbl_fs_file f;
-  bool ok;
+  size_t len;
+  off_t size;
 
   if (pbl_fs_open(&f, POINTER_PATH, PBL_FS_O_READ) < 0) {
-    return false;
+    return 0U;
   }
-  ok = pbl_fs_read(&f, buf, POINTER_LEN) == (ssize_t)POINTER_LEN;
+  size = pbl_fs_size(&f);
+  len = size == (off_t)POINTER_V1_LEN ? POINTER_V1_LEN : POINTER_LEN;
+  if (size != (off_t)len || pbl_fs_read(&f, buf, len) != (ssize_t)len) {
+    len = 0U;
+  }
   (void)pbl_fs_close(&f);
 
-  return ok && memcmp(buf, POINTER_MAGIC, 4) == 0 && buf[4] == POINTER_VERSION &&
-         pbl_get_le32(&buf[POINTER_LEN - 4U]) == pbl_crc32(0, buf, POINTER_LEN - 4U);
+  if (len == 0U || memcmp(buf, POINTER_MAGIC, 4) != 0 ||
+      buf[4] != (len == POINTER_LEN ? POINTER_VERSION : 1U) ||
+      pbl_get_le32(&buf[len - 4U]) != pbl_crc32(0, buf, len - 4U)) {
+    return 0U;
+  }
+
+  return len == POINTER_LEN ? MAPS_NUM_KINDS : 2U;
 }
 
 // Read a whole file back: its header against its size, the header's CRC of bytes 16 on, the CRC of
@@ -211,16 +233,17 @@ static MapsStatus prv_verify_path(MapsKind kind, uint8_t slot, const uint32_t *s
 
 void maps_store_init(void) {
   uint8_t ptr[POINTER_LEN];
-  bool have = prv_read_pointer(ptr);
+  const size_t kinds = prv_read_pointer(ptr);
+  const bool have = kinds > 0U;
   bool rewrite = false;
 
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
-  for (uint8_t k = 0; k < 2U; k++) {
-    const MapsKind kind = k == 0U ? MapsKind_Map : MapsKind_Route;
+  for (uint8_t k = 0; k < MAPS_NUM_KINDS; k++) {
+    const MapsKind kind = prv_kind_of(k);
     struct prv_kind *pk = &s_kinds[k];
 
     *pk = (struct prv_kind){.cur = NO_SLOT};
-    if (have && ptr[5U + k] <= 1U) {
+    if (have && k < kinds && ptr[5U + k] <= 1U) {
       const uint32_t size = pbl_get_le32(&ptr[8U + 8U * k]);
       const uint32_t crc = pbl_get_le32(&ptr[12U + 8U * k]);
 
@@ -243,7 +266,7 @@ void maps_store_init(void) {
         (void)pbl_fs_close(&f);
       }
       if (pk->cur == NO_SLOT) {
-        PBL_LOG_WRN("Stored %s unreadable: dropped", kind == MapsKind_Map ? "map" : "route");
+        PBL_LOG_WRN("Stored %s unreadable: dropped", prv_name(kind));
         rewrite = true;
       }
     } else if (!have) {
@@ -268,8 +291,9 @@ void maps_store_init(void) {
   }
   pbl_mutex_unlock(&s_lock);
 
-  PBL_LOG_DBG("Maps: map %lu bytes, route %lu bytes", (unsigned long)s_kinds[0].sum.size,
-              (unsigned long)s_kinds[1].sum.size);
+  PBL_LOG_DBG("Maps: map %lu bytes, route %lu bytes, orbits %lu bytes",
+              (unsigned long)s_kinds[0].sum.size, (unsigned long)s_kinds[1].sum.size,
+              (unsigned long)s_kinds[2].sum.size);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -280,7 +304,7 @@ int maps_store_open(MapsKind kind, struct pbl_fs_file *file) {
   char path[24];
   int ret;
 
-  if (kind != MapsKind_Map && kind != MapsKind_Route) {
+  if (!maps_kind_valid(kind)) {
     return -EINVAL;
   }
   pk = prv_kind(kind);
@@ -321,7 +345,7 @@ void maps_store_close(MapsKind kind, struct pbl_fs_file *file) {
   uint8_t slot;
   size_t len;
 
-  if ((kind != MapsKind_Map && kind != MapsKind_Route) || file->name == nullptr) {
+  if (!maps_kind_valid(kind) || file->name == nullptr) {
     return;
   }
   pk = prv_kind(kind);
@@ -338,12 +362,12 @@ void maps_store_close(MapsKind kind, struct pbl_fs_file *file) {
 
 void maps_store_process_cleanup(PebbleTask task) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
-  for (uint8_t k = 0; k < 2U; k++) {
+  for (uint8_t k = 0; k < MAPS_NUM_KINDS; k++) {
     for (uint8_t slot = 0; slot < 2U; slot++) {
       if (s_kinds[k].open[slot] && s_kinds[k].opener[slot] == task) {
-        PBL_LOG_WRN("A %s left open by its process: closed", k == 0U ? "map" : "route");
+        PBL_LOG_WRN("A %s left open by its process: closed", prv_name(prv_kind_of(k)));
         (void)pbl_fs_close(&s_kinds[k].handle[slot]);
-        prv_closed(k == 0U ? MapsKind_Map : MapsKind_Route, slot);
+        prv_closed(prv_kind_of(k), slot);
       }
     }
   }
@@ -381,8 +405,9 @@ static uint32_t prv_free(void) {
 static void prv_info(struct maps_store_info *info) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
   *info = (struct maps_store_info){
-    .size = {s_kinds[0].sum.size, s_kinds[1].sum.size},
-    .crc = {s_kinds[0].sum.crc, s_kinds[1].sum.crc},
+    .size = {s_kinds[0].sum.size, s_kinds[1].sum.size, s_kinds[2].sum.size},
+    .crc = {s_kinds[0].sum.crc, s_kinds[1].sum.crc, s_kinds[2].sum.crc},
+    .epo_end = s_kinds[2].sum.end_utc,
     .free = prv_free(),
     .map_cap = MAP_CAP,
   };
@@ -396,7 +421,7 @@ static void prv_abort(void) {
   s_part.active = false;
   (void)pbl_fs_close(&s_part.file);
   prv_unlink(s_part.kind, s_part.slot);
-  PBL_LOG_DBG("Partial %s dropped", s_part.kind == MapsKind_Map ? "map" : "route");
+  PBL_LOG_DBG("Partial %s dropped", prv_name(s_part.kind));
 }
 
 static MapsStatus prv_errno_status(int ret) {
@@ -404,8 +429,12 @@ static MapsStatus prv_errno_status(int ret) {
 }
 
 static MapsStatus prv_begin(MapsKind kind, uint32_t size, uint32_t crc, uint32_t *offset) {
-  const uint32_t max = kind == MapsKind_Map ? MAP_CAP : MAPS_ROUTE_MAX_SIZE;
-  const uint32_t min = kind == MapsKind_Map ? MAPS_UMAP_HEADER_SIZE : MAPS_URTE_HEADER_SIZE;
+  const uint32_t max = kind == MapsKind_Map     ? MAP_CAP
+                       : kind == MapsKind_Route ? MAPS_ROUTE_MAX_SIZE
+                                                : MAPS_UEPO_MAX_SIZE;
+  const uint32_t min = kind == MapsKind_Map     ? MAPS_UMAP_HEADER_SIZE
+                       : kind == MapsKind_Route ? MAPS_URTE_HEADER_SIZE
+                                                : MAPS_UEPO_HEADER_SIZE;
   struct prv_kind *pk = prv_kind(kind);
   char path[24];
   uint8_t slot;
@@ -461,8 +490,8 @@ static MapsStatus prv_begin(MapsKind kind, uint32_t size, uint32_t crc, uint32_t
   s_part.size = size;
   s_part.crc = crc;
   s_part.stored = 0U;
-  PBL_LOG_DBG("Receiving a %s of %lu bytes into slot %u", kind == MapsKind_Map ? "map" : "route",
-              (unsigned long)size, slot);
+  PBL_LOG_DBG("Receiving a %s of %lu bytes into slot %u", prv_name(kind), (unsigned long)size,
+              slot);
 
   return MapsStatus_Ok;
 }
@@ -507,8 +536,7 @@ static MapsStatus prv_commit(void) {
     st = MapsStatus_Io;
   }
   if (st != MapsStatus_Ok) {
-    PBL_LOG_WRN("Received %s refused: %s", s_part.kind == MapsKind_Map ? "map" : "route",
-                maps_status_text(st));
+    PBL_LOG_WRN("Received %s refused: %s", prv_name(s_part.kind), maps_status_text(st));
     prv_unlink(s_part.kind, s_part.slot);
     return st;
   }
@@ -537,8 +565,7 @@ static MapsStatus prv_commit(void) {
   atomic_fetch_add(&s_generation, 1U);
   pbl_mutex_unlock(&s_lock);
 
-  PBL_LOG_INFO("New %s: %lu bytes", s_part.kind == MapsKind_Map ? "map" : "route",
-               (unsigned long)sum.size);
+  PBL_LOG_INFO("New %s: %lu bytes", prv_name(s_part.kind), (unsigned long)sum.size);
 
   return MapsStatus_Ok;
 }
@@ -549,7 +576,7 @@ MapsStatus maps_store_remove(MapsKind kind) {
   uint8_t old;
   MapsStatus st = MapsStatus_Ok;
 
-  if (kind != MapsKind_Map && kind != MapsKind_Route) {
+  if (!maps_kind_valid(kind)) {
     return MapsStatus_Invalid;
   }
   pk = prv_kind(kind);
@@ -583,7 +610,8 @@ void maps_store_get_summary(struct maps_store_summary *summary) {
   *summary = (struct maps_store_summary){
     .map = s_kinds[0].sum,
     .route = s_kinds[1].sum,
-    .used = s_kinds[0].sum.size + s_kinds[1].sum.size,
+    .epo = s_kinds[2].sum,
+    .used = s_kinds[0].sum.size + s_kinds[1].sum.size + s_kinds[2].sum.size,
     .map_cap = MAP_CAP,
     .free = prv_free(),
   };

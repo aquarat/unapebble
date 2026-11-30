@@ -25,14 +25,15 @@ static struct {
   uint32_t writes;
   MapsStatus fail_write;
   MapsStatus fail_begin;
-  uint32_t committed[2];
+  uint32_t committed[3];
   uint32_t removed;
   uint32_t aborts;
 } s_st;
 
 static void prv_info(struct maps_store_info *info) {
   *info = (struct maps_store_info){
-    .size = {s_st.committed[0], s_st.committed[1]},
+    .size = {s_st.committed[0], s_st.committed[1], s_st.committed[2]},
+    .epo_end = s_st.committed[2] != 0U ? 1796601582 : 0,
     .free = 1000000U,
     .map_cap = CAP,
   };
@@ -158,6 +159,8 @@ void test_maps_proto__hello_info(void) {
   cl_assert_equal_i(pbl_get_le16(&s_usb.pl[0][4]), 16384);
   cl_assert_equal_i(pbl_get_le32(&s_usb.pl[0][8]), CAP);
   cl_assert_equal_i(pbl_get_le32(&s_usb.pl[0][12]), 1000000);
+  cl_assert_equal_i(pbl_get_le32(&s_usb.pl[0][32]), 0);
+  cl_assert_equal_i(pbl_get_le32(&s_usb.pl[0][40]), 0);
   cl_assert_equal_i(s_usb.events[MAPS_LINK_HELLO], 1);
 
   // Untrusted, as a Bluetooth peer without a bond: not allowed
@@ -475,4 +478,33 @@ void test_maps_proto__garbage(void) {
   // The stream still parses
   prv_send_hello(&s_usb);
   cl_assert_equal_i(s_usb.type[s_usb.num - 1], MapsFrame_Info);
+}
+
+// Orbits come as a third kind, and INFO says what is stored and until when it holds
+void test_maps_proto__orbits(void) {
+  const size_t size = prv_make_epo(s_file, 411120U, 2, 32, 5, "Orbits");
+  uint8_t pl[1] = {MapsKind_Epo};
+
+  prv_send_hello(&s_usb);
+  prv_send_begin(&s_usb, MapsKind_Epo, size);
+  cl_assert_equal_i(prv_status(&s_usb, MapsFrame_Ready), MapsStatus_Ok);
+  prv_feed(&s_usb, 0, s_buf, prv_data(s_buf, 0, s_file, 4000));
+  prv_feed(&s_usb, 0, s_buf, prv_data(s_buf, 4000, &s_file[4000], size - 4000));
+  prv_feed(&s_usb, 0, s_buf, prv_frame(s_buf, MapsFrame_End, nullptr, 0U));
+  cl_assert_equal_i(prv_status(&s_usb, MapsFrame_Done), MapsStatus_Ok);
+  cl_assert_equal_i(s_st.committed[2], size);
+
+  prv_send_hello(&s_usb);
+  const int i = prv_last(&s_usb, MapsFrame_Info);
+  cl_assert_equal_i(pbl_get_le32(&s_usb.pl[i][32]), size);
+  cl_assert_equal_i(pbl_get_le32(&s_usb.pl[i][40]), 1796601582);
+
+  prv_feed(&s_usb, 0, s_buf, prv_frame(s_buf, MapsFrame_Delete, pl, sizeof(pl)));
+  cl_assert_equal_i(prv_status(&s_usb, MapsFrame_Done), MapsStatus_Ok);
+  cl_assert_equal_i(s_st.committed[2], 0);
+
+  // A fourth kind there is not
+  pl[0] = 4;
+  prv_feed(&s_usb, 0, s_buf, prv_frame(s_buf, MapsFrame_Delete, pl, sizeof(pl)));
+  cl_assert_equal_i(prv_status(&s_usb, MapsFrame_Done), MapsStatus_Invalid);
 }

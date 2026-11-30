@@ -76,6 +76,40 @@
   return size;
 }
 
+// Orbits: sets of per_set records from first_hour, satellites 1 on, each record's hour that of its
+// set and its other bytes a pattern of seed
+[[maybe_unused]] static size_t prv_make_epo(uint8_t *out, uint32_t first_hour, uint16_t sets,
+                                            uint16_t per_set, uint8_t seed, const char *name) {
+  const size_t size = MAPS_UEPO_HEADER_SIZE + (size_t)sets * per_set * MAPS_EPO_RECORD_LEN;
+
+  memset(out, 0, MAPS_UEPO_HEADER_SIZE);
+  memcpy(out, MAPS_UEPO_MAGIC, 4);
+  pbl_put_le16(MAPS_UEPO_VERSION, &out[4]);
+  pbl_put_le16(MAPS_UEPO_HEADER_SIZE, &out[6]);
+  pbl_put_le32((uint32_t)size, &out[8]);
+  pbl_put_le32(first_hour, &out[16]);
+  pbl_put_le16(sets, &out[20]);
+  pbl_put_le16(per_set, &out[22]);
+  out[24] = 0x01U;
+  pbl_put_le32(1795996800U, &out[28]);
+  strncpy((char *)&out[40], name, MAPS_NAME_LEN);
+  for (uint32_t i = 0; i < (uint32_t)sets * per_set; i++) {
+    uint8_t *r = &out[MAPS_UEPO_HEADER_SIZE + i * MAPS_EPO_RECORD_LEN];
+    const uint32_t hour = first_hour + (i / per_set) * MAPS_EPO_SET_HOURS;
+
+    r[0] = (uint8_t)hour;
+    r[1] = (uint8_t)(hour >> 8);
+    r[2] = (uint8_t)(hour >> 16);
+    r[3] = (uint8_t)(1U + i % per_set);
+    for (size_t k = 4; k < MAPS_EPO_RECORD_LEN; k++) {
+      r[k] = (uint8_t)(i * 3U + k + seed);
+    }
+  }
+  pbl_put_le32(pbl_crc32(0, &out[16], size - 16U), &out[12]);
+
+  return size;
+}
+
 // Frames
 
 [[maybe_unused]] static size_t prv_frame(uint8_t *out, uint8_t type, const void *pl, size_t len) {
@@ -119,7 +153,7 @@ struct test_link {
   int num;
   uint8_t type[LINK_FRAMES];
   uint16_t tag[LINK_FRAMES];
-  uint8_t pl[LINK_FRAMES][40];
+  uint8_t pl[LINK_FRAMES][48];
   size_t len[LINK_FRAMES];
   int events[3];
 };
@@ -132,7 +166,7 @@ static void prv_link_send(struct maps_link *link, uint16_t tag, const uint8_t *f
   t->type[t->num] = frame[2];
   t->tag[t->num] = tag;
   t->len[t->num] = len - 3U;
-  memcpy(t->pl[t->num], &frame[3], len - 3U < 40U ? len - 3U : 40U);
+  memcpy(t->pl[t->num], &frame[3], len - 3U < 48U ? len - 3U : 48U);
   t->num++;
 }
 

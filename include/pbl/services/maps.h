@@ -144,6 +144,65 @@ typedef struct __attribute__((packed)) MapsUrtePoint {
 _Static_assert(sizeof(MapsUrteHeader) == MAPS_URTE_HEADER_SIZE, "URTE header");
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Satellite orbit predictions (UEPO): Airoha's EPO records, for the GNSS receiver's assistance
+
+#define MAPS_UEPO_MAGIC       "UEPO"
+#define MAPS_UEPO_VERSION     1
+#define MAPS_UEPO_HEADER_SIZE 64
+//! Bytes of an EPO record: one satellite for one set's six hours.
+#define MAPS_EPO_RECORD_LEN 72
+//! Hours a set of records covers.
+#define MAPS_EPO_SET_HOURS 6
+//! Most records a set holds.
+#define MAPS_UEPO_MAX_PER_SET 128
+//! The largest file: 14 days of GPS and GLONASS.
+#define MAPS_UEPO_MAX_SIZE (MAPS_UEPO_HEADER_SIZE + 56U * 56U * MAPS_EPO_RECORD_LEN)
+//! The constellations' bits: GPS, GLONASS, Galileo, BeiDou, QZSS (enum pbl_gnss_system).
+#define MAPS_UEPO_SYSTEMS_ALL 0x1fU
+//! GPS time ahead of UTC, in seconds, since 2017.
+#define MAPS_GPS_LEAP_S 18
+//! The GPS epoch, 1980-01-06, in Unix time.
+#define MAPS_GPS_EPOCH_UNIX 315964800
+
+typedef struct __attribute__((packed)) MapsUepoHeader {
+  char magic[4];
+  uint16_t version;
+  uint16_t header_size;
+  uint32_t file_size;
+  //! CRC-32/ISO-HDLC of bytes [MAPS_CRC_START, file_size).
+  uint32_t crc32;
+  //! The first set's start, in hours since the GPS epoch, a multiple of MAPS_EPO_SET_HOURS.
+  uint32_t first_hour;
+  uint16_t num_sets;
+  //! Records in each set: one a satellite, in the receiver's own format.
+  uint16_t per_set;
+  //! Constellations the records cover, a bit for each enum pbl_gnss_system.
+  uint8_t systems;
+  uint8_t flags;
+  uint16_t reserved;
+  //! When the source published the predictions, Unix time, 0 if unknown.
+  uint32_t source_utc;
+  uint8_t reserved2[8];
+  char name[MAPS_NAME_LEN];
+} MapsUepoHeader;
+
+//! Followed by num_sets * per_set records; set i is for the six hours from first_hour + 6 * i.
+
+_Static_assert(sizeof(MapsUepoHeader) == MAPS_UEPO_HEADER_SIZE, "UEPO header");
+
+//! Hours since the GPS epoch of a Unix time.
+static inline uint32_t maps_epo_gps_hour(int64_t utc) {
+  const int64_t s = utc - MAPS_GPS_EPOCH_UNIX + MAPS_GPS_LEAP_S;
+
+  return s > 0 ? (uint32_t)(s / 3600) : 0U;
+}
+
+//! Unix time of an hour since the GPS epoch.
+static inline int64_t maps_epo_hour_utc(uint32_t gps_hour) {
+  return (int64_t)gps_hour * 3600 + MAPS_GPS_EPOCH_UNIX - MAPS_GPS_LEAP_S;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // Transfer protocol (UMTX), the same over Bluetooth, USB and the shell
 
 #define MAPS_PROTO_VERSION 1
@@ -170,7 +229,15 @@ typedef enum MapsFrame {
 typedef enum MapsKind {
   MapsKind_Map = 1,
   MapsKind_Route = 2,
+  MapsKind_Epo = 3,
 } MapsKind;
+
+//! Kinds there are.
+#define MAPS_NUM_KINDS 3
+
+static inline bool maps_kind_valid(MapsKind kind) {
+  return kind >= MapsKind_Map && kind <= MapsKind_Epo;
+}
 
 typedef enum MapsStatus {
   MapsStatus_Ok = 0,
@@ -191,6 +258,10 @@ typedef enum MapsStatus {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Store
+
+//! The set of a UEPO file for an hour since the GPS epoch, from its header.
+//! @return its index, or -1 if the file has none for that hour.
+int maps_epo_set_for(const MapsUepoHeader *h, uint32_t gps_hour);
 
 //! Open the current file of a kind for reading, with the page cache. Close it with
 //! maps_store_close(); a file replaced meanwhile stays readable until then.

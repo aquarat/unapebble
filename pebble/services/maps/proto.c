@@ -157,6 +157,9 @@ static void prv_hello(struct maps_proto *p, struct maps_link *link, uint16_t tag
   pbl_put_le32(info.crc[0], &pl[20]);
   pbl_put_le32(info.size[1], &pl[24]);
   pbl_put_le32(info.crc[1], &pl[28]);
+  pbl_put_le32(info.size[2], &pl[32]);
+  pbl_put_le32(info.crc[2], &pl[36]);
+  pbl_put_le32(info.epo_end > 0 ? (uint32_t)info.epo_end : 0U, &pl[40]);
 
   prv_event(link, tag, MAPS_LINK_HELLO);
   prv_send(link, tag, MapsFrame_Info, pl, sizeof(pl));
@@ -170,7 +173,7 @@ static MapsStatus prv_begin_status(struct maps_proto *p, struct maps_link *link,
   if (p->active && p->owner != nullptr && !prv_is_owner(p, link, tag)) {
     return MapsStatus_Busy;
   }
-  if (kind != MapsKind_Map && kind != MapsKind_Route) {
+  if (!maps_kind_valid(kind)) {
     return MapsStatus_Invalid;
   }
 
@@ -282,7 +285,7 @@ static void prv_delete(struct maps_proto *p, struct maps_link *link, uint16_t ta
 
   if (!p->allowed || !trusted) {
     st = MapsStatus_NotAllowed;
-  } else if (kind != MapsKind_Map && kind != MapsKind_Route) {
+  } else if (!maps_kind_valid(kind)) {
     st = MapsStatus_Invalid;
   } else if (p->active && p->owner != nullptr && !prv_is_owner(p, link, tag)) {
     st = MapsStatus_Busy;

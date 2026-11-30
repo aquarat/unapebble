@@ -40,13 +40,18 @@ struct maps_file_summary {
   uint32_t count;
   /** Route: length in decimetres. */
   uint32_t length_dm;
+  /** Orbits: the time they cover, Unix time. */
+  int64_t start_utc;
+  int64_t end_utc;
 };
 
 /** @brief The store: its files and its room. */
 struct maps_store_summary {
   struct maps_file_summary map;
   struct maps_file_summary route;
-  /** Bytes the two files take. */
+  /** Satellite orbit predictions. */
+  struct maps_file_summary epo;
+  /** Bytes the files take. */
   uint32_t used;
   /** The largest map taken. */
   uint32_t map_cap;
@@ -109,7 +114,7 @@ void maps_service_get_status(struct maps_status *status);
 /** @brief What is stored. Any thread. */
 void maps_service_get_summary(struct maps_store_summary *summary);
 
-/** @brief Delete the stored map or route. Any thread but the worker. */
+/** @brief Delete the stored map, route or orbits. Any thread but the worker. */
 MapsStatus maps_service_delete(MapsKind kind);
 
 /**
