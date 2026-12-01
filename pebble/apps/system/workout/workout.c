@@ -70,9 +70,27 @@ static void prv_prep_and_open_active_window(ActivitySessionType type) {
   workout_active_window_push(data->active_window);
 }
 
+// One workout at a time: one of the Run, Walk or Bike apps has it.
+static bool prv_sport_has_workout(void) {
+  WorkoutServiceClient client;
+
+  if (!workout_service_get_current_workout_client(&client) ||
+      client != WorkoutServiceClient_Sport) {
+    return false;
+  }
+
+  /// A Run, Walk or Bike workout holds the heart rate and step tracking
+  static const char *msg =
+      pbl_i18n_noop("A Run, Walk or Bike workout is recording. Stop it in that app first.");
+  health_tracking_ui_show_message(RESOURCE_ID_WORKOUT_APP_HR_PULSE_TINY, msg, true);
+
+  return true;
+}
+
 static void prv_start_workout_cb(ActivitySessionType type) {
   // Another client may have started one during the countdown: show that workout instead.
-  if (!workout_service_start_workout(type) && !workout_service_get_current_workout_type(&type)) {
+  if (!workout_service_start_workout(type) &&
+      (prv_sport_has_workout() || !workout_service_get_current_workout_type(&type))) {
     return;
   }
   WorkoutAppData *data = app_state_get_user_data();
@@ -219,6 +237,10 @@ static void prv_init(void) {
   app_state_set_user_data(data);
 
   workout_service_frontend_opened();
+
+  if (app_launch_get_args() != WorkoutLaunchArg_EndWorkout && prv_sport_has_workout()) {
+    return;
+  }
 
   if (workout_service_is_workout_ongoing()) {
     if (app_launch_get_args() == WorkoutLaunchArg_EndWorkout) {

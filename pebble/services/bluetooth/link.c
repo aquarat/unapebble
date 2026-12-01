@@ -133,6 +133,11 @@ static void prv_handle_connect(const struct ble_gap_event *event) {
     return;
   }
 
+  /* The watch as the central, to a sensor: not the phone's link. */
+  if (desc.role == BLE_GAP_ROLE_MASTER) {
+    return;
+  }
+
   PBL_LOG_INFO("Connected: handle %u, interval %u, latency %u, timeout %u", desc.conn_handle,
                desc.conn_itvl, desc.conn_latency, desc.supervision_timeout);
 

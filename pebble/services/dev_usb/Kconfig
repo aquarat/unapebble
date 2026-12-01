@@ -33,12 +33,14 @@ config DEV_USB_FORCE
 
 config DEV_USB_FOLLOW_VBUS
     bool "Only while plugged in"
-    default y
-    depends on !DEV_USB_FORCE
+    default y if !DEV_USB_FORCE
     help
       Power the USB up only while the charger sees an input, as the
       PMIC reports it, and down at the unplug: the PHY and the 16 MHz
-      crystal draw nothing on battery.
+      crystal draw nothing on battery. With DEV_USB_FORCE, whatever
+      the toggle says: a slot image to be worn unplugged, such as the
+      field test's, then saves its power on battery and is back at the
+      next plug-in.
 
 config DEV_USB_TETHER
     bool "Tether protocol"

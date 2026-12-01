@@ -15,4 +15,5 @@ sensor, and reports its readings to the HRM manager service.
 | Driver | Compatible | Kconfig |
 | --- | --- | --- |
 | Goodix GH3X2X | — | `CONFIG_HRM_GH3X2X` |
+| PixArt PAH8316 | — | `CONFIG_HRM_PAH8316` |
 | QEMU | — | `CONFIG_HRM_QEMU` |

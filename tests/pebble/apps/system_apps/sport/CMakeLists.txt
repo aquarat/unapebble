@@ -8,6 +8,11 @@ pbl_clar_test(test_sport_engine
     pebble/apps/system/sport/fields.c
 )
 
+pbl_clar_test(test_sport_hr
+  SOURCES
+    pebble/apps/system/sport/hr.c
+)
+
 pbl_clar_test(test_sport_fit
   SOURCES
     pebble/apps/system/sport/fit.c
@@ -53,9 +58,10 @@ execute_process(COMMAND ${SPORT_FIT_PYTHON} -c "import fitdecode, fitparse"
 if(_sport_fit_decoders EQUAL 0)
   set(_dir ${CMAKE_CURRENT_BINARY_DIR}/test_sport_fit_decode)
   add_test(NAME test_sport_fit_decode
-    COMMAND sh -c "rm -rf \"$0\" && mkdir -p \"$0\" && cd \"$0\" && SPORT_FIT_OUT=\"$0\" \"$1\" >/dev/null && SPORT_FIT_OUT=\"$0\" \"$2\" >/dev/null && \"$3\" -I \"$4\" \"$0\"/*.fit"
+    COMMAND sh -c "rm -rf \"$0\" && mkdir -p \"$0\" && cd \"$0\" && SPORT_FIT_OUT=\"$0\" \"$1\" >/dev/null && SPORT_FIT_OUT=\"$0\" \"$2\" >/dev/null && SPORT_FIT_OUT=\"$0\" \"$5\" >/dev/null && \"$3\" -I \"$4\" \"$0\"/*.fit"
             ${_dir} $<TARGET_FILE:test_sport_fit> $<TARGET_FILE:test_sport_recorder_emery>
-            ${SPORT_FIT_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/check_fit.py)
+            ${SPORT_FIT_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/check_fit.py
+            $<TARGET_FILE:test_sport_fit_stream_emery>)
   set_tests_properties(test_sport_fit_decode PROPERTIES LABELS "tests/pebble/apps/system_apps/sport")
 else()
   message(STATUS "fitdecode and fitparse not found: test_sport_fit_decode left out")

@@ -432,6 +432,14 @@
       ]
     },
     {
+      "id": -200,
+      "enum": "FIELD_TEST",
+      "md_fn": "field_test_app_get_info",
+      "ifdefs": [
+        "CONFIG_APP_FIELD_TEST"
+      ]
+    },
+    {
       "id": -198,
       "enum": "LAB",
       "md_fn": "lab_app_get_info",

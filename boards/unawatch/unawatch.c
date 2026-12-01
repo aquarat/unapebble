@@ -12,10 +12,28 @@
 
 #include <devicetree/devices.h>
 
+#ifdef CONFIG_HRM_PAH8316
+#include <pbl/drivers/hrm/pah8316.h>
+
+// The PAH8316LS on the body module's I2C2, INT1 on PF12 (rising, pulled down)
+static HRMDeviceState s_hrm_state;
+static HRMDevice s_hrm = {
+  .state = &s_hrm_state,
+  .i2c = PBL_I2C_DEV(&dt_i2c2, 0x40),
+  .int_irq = PBL_IRQ_SPEC(&dt_gpiof_intc, 12, PBL_IRQ_TYPE_EDGE_RISING),
+  .int_input = PBL_GPIO(&dt_gpiof, 12, PBL_GPIO_PULL_DOWN),
+  .supply = &dt_ppg_ldo,
+  .led_supply = &dt_vled_ldo,
+};
+
+HRMDevice *const HRM = &s_hrm;
+#endif
+
 // The enables of the loads the board switches, off at boot as the stock firmware leaves them:
 // eMMC, buzzer, BLE reset and GNSS. The haptics' is its driver's, so are the eMMC's, the GNSS's
-// and the BLE reset with their drivers, and the barometer LDO's is its regulator's: the board
-// comes up after the devices, by when they may be in use.
+// and the BLE reset with their drivers, and the barometer LDO's and the heart rate sensor's
+// supplies (PF13, PG10) are their regulators', which drive them off as the devices come up: the
+// board comes up after the devices, by when they may be in use.
 static const struct pbl_gpio s_off_at_boot[] = {
 #ifndef CONFIG_MMC_STM32_SDMMC
   PBL_GPIO(&dt_gpiod, 10, 0), /* EMMC_EN */

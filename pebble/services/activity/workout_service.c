@@ -71,6 +71,9 @@ typedef struct CurrentWorkoutData {
 
   // Whether or not the current workout is paused
   bool paused;
+  // Auto-paused by the client: the time does not count, but steps and heart rate do
+  bool auto_paused;
+  WorkoutServiceClient client;
   // Distance set by the client, e.g. from GNSS, instead of estimated from steps
   bool distance_from_client;
 
@@ -121,6 +124,22 @@ static int32_t prv_get_active_calories(const CurrentWorkoutData *wrkt) {
   return PBL_MAX(wrkt->active_calories, wrkt->hr_active_calories);
 }
 
+// Paused or auto-paused: the time does not count toward the duration.
+static bool prv_time_excluded(const CurrentWorkoutData *wrkt) {
+  return wrkt->paused || wrkt->auto_paused;
+}
+
+// Call before changing paused or auto_paused, then prv_excluded_changed() after.
+static void prv_excluded_changed(CurrentWorkoutData *wrkt, bool was_excluded) {
+  const bool excluded = prv_time_excluded(wrkt);
+
+  if (was_excluded && !excluded) {
+    wrkt->duration_completed_pauses_s += (pbl_realtime() - wrkt->last_paused_utc);
+  } else if (!was_excluded && excluded) {
+    wrkt->last_paused_utc = pbl_realtime();
+  }
+}
+
 static void prv_update_duration(void) {
   // We can't just increment the time on a second callback because of the inaccuracy of our timer
   // system.
@@ -133,7 +152,7 @@ static void prv_update_duration(void) {
   time_t now_utc = pbl_realtime();
 
   time_t total_paused_time_s = s_workout_data.current_workout->duration_completed_pauses_s;
-  if (workout_service_is_paused()) {
+  if (prv_time_excluded(s_workout_data.current_workout)) {
     const time_t duration_current_pause = now_utc - s_workout_data.current_workout->last_paused_utc;
     total_paused_time_s += duration_current_pause;
   }
@@ -441,6 +460,10 @@ void workout_service_frontend_closed(void) {
 
 // ---------------------------------------------------------------------------------------
 bool workout_service_start_workout(ActivitySessionType type) {
+  return workout_service_start_workout_for(type, WorkoutServiceClient_Workout);
+}
+
+bool workout_service_start_workout_for(ActivitySessionType type, WorkoutServiceClient client) {
   bool rv = true;
   prv_lock();
   {
@@ -471,6 +494,7 @@ bool workout_service_start_workout(ActivitySessionType type) {
 
     s_workout_data.current_workout = pbl_zalloc_check(sizeof(CurrentWorkoutData));
     s_workout_data.current_workout->type = type;
+    s_workout_data.current_workout->client = client;
     s_workout_data.current_workout->start_utc = pbl_realtime();
     s_workout_data.current_workout->current_bpm_timestamp_ts = time_get_uptime_seconds();
     // Initialize all of our initial values for keeping track of metrics
@@ -491,7 +515,7 @@ bool workout_service_start_workout(ActivitySessionType type) {
     hrm_manager_set_activity_scene(prv_scene_for_workout_type(type));
 #endif
 
-    PBL_LOG_INFO("Starting a workout with type: %d", type);
+    PBL_LOG_INFO("Starting a workout with type: %d, client %d", type, client);
     prv_put_event(PebbleWorkoutEvent_Started);
   }
 unlock:
@@ -517,15 +541,9 @@ bool workout_service_pause_workout(bool should_be_paused) {
       goto unlock;
     }
 
-    if (wrkt_data->paused) {
-      // We are paused and want to unpause. Add the in progress pause time to the total
-      wrkt_data->duration_completed_pauses_s += (pbl_realtime() - wrkt_data->last_paused_utc);
-    } else {
-      // We are unpaused and want to pause. Set the last_paused_utc timestamp
-      wrkt_data->last_paused_utc = pbl_realtime();
-    }
-
+    const bool was_excluded = prv_time_excluded(wrkt_data);
     wrkt_data->paused = should_be_paused;
+    prv_excluded_changed(wrkt_data, was_excluded);
 
     // Update the global duration since we have changed the pause state
     prv_update_duration();
@@ -541,6 +559,7 @@ unlock:
 // ---------------------------------------------------------------------------------------
 bool workout_service_stop_workout(void) {
   bool save_session = false;
+  bool notify = true;
   ActivitySession session_to_save;
   int32_t avg_hr_to_save = 0;
   int32_t hr_zone_time_s_to_save[HRZoneCount];
@@ -554,6 +573,9 @@ bool workout_service_stop_workout(void) {
     }
 
     CurrentWorkoutData *wrkt = s_workout_data.current_workout;
+
+    // The Sport apps show a summary of their own.
+    notify = wrkt->client != WorkoutServiceClient_Sport;
 
     // Snapshot the session data so we can persist it after dropping the
     // workout mutex. activity_insights_push_activity_session_notification
@@ -605,8 +627,10 @@ bool workout_service_stop_workout(void) {
 
   if (save_session) {
     activity_sessions_prv_add_activity_session(&session_to_save);
-    activity_insights_push_activity_session_notification(pbl_realtime(), &session_to_save,
-                                                         avg_hr_to_save, hr_zone_time_s_to_save);
+    if (notify) {
+      activity_insights_push_activity_session_notification(pbl_realtime(), &session_to_save,
+                                                           avg_hr_to_save, hr_zone_time_s_to_save);
+    }
   }
 
   return true;
@@ -733,6 +757,38 @@ bool workout_service_get_current_workout_metrics(WorkoutServiceMetrics *metrics_
   }
   prv_unlock();
   return wrkt != nullptr;
+}
+
+bool workout_service_get_current_workout_client(WorkoutServiceClient *client_out) {
+  bool rv = false;
+
+  prv_lock();
+  if (s_workout_data.current_workout) {
+    if (client_out) {
+      *client_out = s_workout_data.current_workout->client;
+    }
+    rv = true;
+  }
+  prv_unlock();
+  return rv;
+}
+
+bool workout_service_set_auto_paused(bool auto_paused) {
+  bool rv = false;
+
+  prv_lock();
+  CurrentWorkoutData *wrkt = s_workout_data.current_workout;
+  if (wrkt) {
+    if (wrkt->auto_paused != auto_paused) {
+      const bool was_excluded = prv_time_excluded(wrkt);
+      wrkt->auto_paused = auto_paused;
+      prv_excluded_changed(wrkt, was_excluded);
+      prv_update_duration();
+    }
+    rv = true;
+  }
+  prv_unlock();
+  return rv;
 }
 
 bool workout_service_set_distance(int32_t distance_m) {

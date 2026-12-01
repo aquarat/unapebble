@@ -18,6 +18,8 @@ config KRAEPELIN
 
 rsource "fuel_gauge/Kconfig"
 
+rsource "ppg/Kconfig"
+
 config VANHEES
     bool "van Hees"
     help

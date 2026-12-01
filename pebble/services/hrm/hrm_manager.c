@@ -205,6 +205,13 @@ static void prv_accel_subscribe(void) {
                                       HRM_MANAGER_ACCEL_MANAGER_SAMPLES_PER_UPDATE);
 }
 
+#if defined(CONFIG_SHELL) && defined(CONFIG_HRM)
+// Set from the shell (`hrm plugged allow`) to run the sensor on a watch plugged in for development
+static bool s_allow_while_plugged;
+#else
+#define s_allow_while_plugged false
+#endif
+
 PBL_T_STATIC bool prv_can_turn_sensor_on(void) {
 #ifdef CONFIG_RECOVERY_FW
   return true;
@@ -212,7 +219,8 @@ PBL_T_STATIC bool prv_can_turn_sensor_on(void) {
 
   // Keep this in sync with prv_prefs_allowed_features(): a pref that can allow a feature there has
   // to be able to turn the sensor on here, or that feature's reader silently never runs.
-  return s_manager_state.enabled_run_level && s_manager_state.enabled_charging_state &&
+  return s_manager_state.enabled_run_level &&
+         (s_manager_state.enabled_charging_state || s_allow_while_plugged) &&
          (activity_prefs_heart_rate_is_enabled() || activity_prefs_spo2_is_enabled());
 }
 
@@ -221,6 +229,9 @@ PBL_T_STATIC bool prv_can_turn_sensor_on(void) {
 // background SpO2 session) can't light its LED or turn the sensor on.
 static HRMFeature prv_prefs_allowed_features(void) {
   HRMFeature allowed = (HRMFeature)~0;
+#ifndef CONFIG_HRM_SPO2
+  allowed &= (HRMFeature)~HRMFeature_SpO2;
+#endif
 #ifndef CONFIG_RECOVERY_FW
   // The recovery firmware doesn't gate the sensor on user prefs (see prv_can_turn_sensor_on()).
   if (!activity_prefs_spo2_is_enabled()) {
@@ -240,10 +251,16 @@ static HRMFeature prv_prefs_allowed_features(void) {
 // background and lingering subscribers from lighting a disabled path.
 static HRMFeature prv_subscriber_allowed_features(const HRMSubscriberState *state,
                                                   HRMFeature prefs_allowed) {
+#ifndef CONFIG_HRM_SPO2
+  // The driver measures no SpO2: asking it to would keep the sensor on for nothing
+  const HRMFeature features = state->features & (HRMFeature)~HRMFeature_SpO2;
+#else
+  const HRMFeature features = state->features;
+#endif
   if (state->task == PebbleTask_App) {
-    return state->features;
+    return features;
   }
-  return state->features & prefs_allowed;
+  return features & prefs_allowed;
 }
 
 #ifndef CONFIG_MFG
@@ -1092,6 +1109,7 @@ void hrm_manager_process_cleanup(PebbleTask task, AppInstallId app_id) {
 
 #if defined(CONFIG_SHELL) && defined(CONFIG_HRM)
 #include <errno.h>
+#include <string.h>
 
 #include <pbl/shell/shell.h>
 
@@ -1148,16 +1166,33 @@ static int prv_cmd_hrm_read(const struct pbl_shell *sh, size_t argc, char **argv
 }
 
 static int prv_cmd_spo2_read(const struct pbl_shell *sh, size_t argc, char **argv) {
+#ifndef CONFIG_HRM_SPO2
+  pbl_shell_error(sh, "The sensor's driver measures no SpO2");
+  return -ENOTSUP;
+#else
   // Console subscribers are subject to the pref mask; a reading would never come.
   if (!(prv_prefs_allowed_features() & HRMFeature_SpO2)) {
     pbl_shell_error(sh, "SpO2 monitoring is disabled");
     return -EPERM;
   }
   return prv_console_subscribe(sh, HRMFeature_SpO2, HRMEvent_SpO2);
+#endif
+}
+
+static int prv_cmd_plugged(const struct pbl_shell *sh, size_t argc, char **argv) {
+  if (argc > 1) {
+    s_allow_while_plugged = (strcmp(argv[1], "allow") == 0);
+    pbl_sys_work_call(prv_update_hrm_enable_system_cb, nullptr);
+  }
+  pbl_shell_print(sh, "While plugged in the sensor is %s",
+                  s_allow_while_plugged ? "allowed (until restart)" : "off");
+  return 0;
 }
 
 static const struct pbl_shell_cmd sub_hrm[] = {
   PBL_SHELL_CMD(read, nullptr, "Read the heart rate", prv_cmd_hrm_read),
+  PBL_SHELL_CMD(plugged, nullptr, "allow/block: run the sensor while plugged in, for development",
+                prv_cmd_plugged),
   PBL_SHELL_CMD(spo2, nullptr, "Read the SpO2 level", prv_cmd_spo2_read),
   PBL_SHELL_SUBCMD_SET_END,
 };

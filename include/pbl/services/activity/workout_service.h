@@ -31,6 +31,14 @@
  * @{
  */
 
+/** @brief Who started a workout. */
+typedef enum WorkoutServiceClient {
+  /** The Workout app, and phone sports apps through it. */
+  WorkoutServiceClient_Workout,
+  /** The Run, Walk and Bike apps (apps/system/sport), which show their own summary. */
+  WorkoutServiceClient_Sport,
+} WorkoutServiceClient;
+
 /** @brief Initialize the workout service. */
 void workout_service_init(void);
 
@@ -100,6 +108,38 @@ bool workout_service_is_workout_type_supported(ActivitySessionType type);
  * @return true on success, false if the type is unsupported or a workout is already ongoing.
  */
 bool workout_service_start_workout(ActivitySessionType type);
+
+/**
+ * @brief Start a workout for a client.
+ *
+ * As workout_service_start_workout(). Only one workout runs at a time, whichever client started
+ * it: the others see it with workout_service_get_current_workout_client(). A workout of
+ * @ref WorkoutServiceClient_Sport is saved without the "way to go" notification when stopped.
+ *
+ * @param type Workout type.
+ * @param client Client starting it.
+ * @return true on success, false if the type is unsupported or a workout is already ongoing.
+ */
+bool workout_service_start_workout_for(ActivitySessionType type, WorkoutServiceClient client);
+
+/**
+ * @brief Get the client that started the current workout.
+ *
+ * @param[out] client_out Client, optional.
+ * @return true if a workout is ongoing.
+ */
+bool workout_service_get_current_workout_client(WorkoutServiceClient *client_out);
+
+/**
+ * @brief Auto-pause or auto-resume the current workout.
+ *
+ * Auto-paused time does not count toward the duration, as with a pause, but steps, distance and
+ * heart rate are still collected, so that the client sees the movement it resumes on.
+ *
+ * @param auto_paused true when auto-paused.
+ * @return true if a workout is ongoing.
+ */
+bool workout_service_set_auto_paused(bool auto_paused);
 
 /**
  * @brief Pause or resume the current workout.

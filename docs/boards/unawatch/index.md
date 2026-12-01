@@ -24,8 +24,8 @@ sensors: the accelerometer, the magnetometer and the barometer, and the
 GNSS receiver, with GPS workouts recorded on the watch and exported as FIT
 files on a USB drive the watch shows (Linux; not macOS yet). Bluetooth runs on the BlueNRG-2's own stack: an Android phone with
 Gadgetbridge pairs, sets the time and forwards notifications
-({doc}`phone`, [](#unawatch-bluetooth)); the heart rate sensor
-comes next; see
+({doc}`phone`, [](#unawatch-bluetooth)). The heart rate sensor has an open
+driver and open algorithms, run on the watch but not yet worn; see
 [](#unawatch-status). The first port, with its storage in the embedded flash,
 boots on a watch, and so does the firmware with the storage on the eMMC,
 started from the tether slot: it ran 11 minutes without a reset.
@@ -354,6 +354,22 @@ counter agree with it.
 | The same, discoverable, advertising every 20 ms with the discovery payload (`bt pairable`) | | 1.77 mA (Current 1.91 mA), 97.5% in Stop 2 |
 | The same, advertising to reconnect every 1022 ms, a 12-minute window | | 0.66 mA (Current 0.81 mA, 346 samples), 97.9% in Stop 2 |
 | Run recording (Sport app): the receiver searching indoors, its epochs replayed as fixes on a route (`gnss replay`), the data screen redrawn each second, the journal written every 10 s (5 min) | | AvgCurrent 11.7 mA, coulomb counter 13.3 mA; Current 18.4 mA (sd 17.9 mA) |
+| The heart rate sensor's driver in, the sensor off (5 min, the watch face down on the desk) | | Current 0.83 mA (sd 5.0 mA), AvgCurrent 0.73 mA, 98.0% in Stop 2, CPU running 1.2% |
+| The sensor sampling continuously, as in a workout (`ppg run hr`): 20 Hz, the green LEDs at the DAC the chip chose on the desk (92 of 255), the HRM manager's accelerometer feed (5 min) | | Current 1.25 mA (sd 5.2 mA), AvgCurrent 1.91 mA, 88.6% in Stop 2, CPU running 10.3% |
+| The accelerometer streaming alone as the HRM manager takes it, 25 Hz in batches of 4 (`imu accel stream 400 40000 4`, 5 min) | | Current 1.46 mA (sd 5.0 mA), AvgCurrent 1.39 mA, 91.6% in Stop 2, CPU running 7.0% |
+
+The heart rate figures (2026-11-30, a debug slot build, `hrm plugged allow`)
+put continuous sampling at 0.4 to 1.2 mA over the sensor off: the gauge's
+Current and AvgCurrent disagree by that much over 5 minutes. Most of it is
+not the sensor: the driver's own work is about 30 ms a second, mostly I2C
+with the CPU asleep, of which the algorithms take 5 to 6 ms, while the
+accelerometer feed alone, which the HRM manager asks for at 25 Hz in
+updates of 4 samples, keeps the CPU running 7% of the time and reads as
+much as the whole. Health samples every 10 minutes by default for at most
+60 s, stopping at 10 confident readings (about 20 s worn) or after 40 s
+with none: about 3 to 7% of the time, so 0.01 to 0.08 mA on average. On a
+wrist the chip may choose another LED current than on the desk, which these
+figures do not cover.
 
 The Bluetooth figures are of 5-minute windows after 30 s, the gauge's
 AvgCurrent first: its Current, sampled every 2 s, had a spread of about
@@ -396,7 +412,9 @@ from the draws above:
 Use of the watch adds to it: an animation draws 10 mA, and the frontlight,
 not measured, more.
 A slot build forces the developer access on (`CONFIG_DEV_USB_FORCE`), so on
-battery it keeps the USB powered and stays out of Stop; an installed debug
+battery it keeps the USB powered and stays out of Stop, unless it is also
+built with `CONFIG_DEV_USB_FOLLOW_VBUS`, as the field test's image is
+({doc}`field-test`, decision 261130-134442-02); an installed debug
 build follows VBUS, and a release build has no USB.
 
 Where the rest of the 1 mA goes is not known yet: the CPU in Stop 2 should
@@ -590,7 +608,11 @@ service sets it from the receiver's time whenever no workout runs (decision
 261128-103913-01), on a sport's ready screen once the receiver has the time.
 Until then (the watch here read 2010) there are no steps or cadence, and
 workouts are named by the wrong clock, while their FIT files take the GNSS's
-time once the receiver gives one. There is no heart rate. Each workout
+time once the receiver gives one. Heart rate comes from the wrist's sensor,
+through the HRM manager and the workout service, once it has a driver, and
+from a Bluetooth chest strap at the same time: both are recorded, the strap's
+is shown while it has contact (decisions 261130-110613-01 to -03,
+[](#unawatch-heart-rate-straps)). Each workout
 is kept on the watch and can be downloaded as a FIT activity file,
 which Strava, Garmin Connect, intervals.icu and the like import.
 
@@ -633,6 +655,37 @@ In the shell (debug builds):
 | `workout info ID` | Its journal: records by type, damaged, where it ends, times, distance, fixes, laps, restarts |
 | `workout fit ID [OFFSET [LEN]]` | Its FIT file, or a range of it, as base64 lines (`D offset data`) and an end line (`E id size offset bytes crc32`), what `workouts.py` reads |
 | `workout close ID`, `workout delete ID` | Close an unfinished workout from its journal; delete one |
+
+(unawatch-heart-rate-straps)=
+
+### Heart rate straps
+
+The watch is the central to a strap with the standard Heart Rate Service
+while it stays the phone's peripheral, on the chip's own stack, which takes
+both roles (decision 261130-110613-02; two connections). The
+`pebble/services/hr_strap` service remembers up to four straps in
+`/hrstraps`, and while a Sport app is open looks for them, quickly for 30 s,
+then every 1.28 s, connects to the first heard, subscribes to its
+measurements and keeps the rate, the sensor contact bit and the RR intervals;
+a strap taken off, which stops advertising, is looked for again until the app
+closes (decision 261130-110613-03). Up on a sport's ready screen pairs one.
+
+The journal keeps the wrist's and the strap's rate in every sample, and the
+RR intervals in records of their own; the FIT file has the rate shown as
+`record.heart_rate`, both rates as the developer fields `wrist_hr` and
+`strap_hr` of every record, and the RR intervals as `hrv` messages (decision
+261130-110613-01). Health's heart rate stays the wrist's. The Sport apps and
+the Workout app run one workout at a time, and say so (decision
+261130-110613-04); a Sport workout reaches Health without its auto-paused
+time and without the "way to go" notification (decision 261130-110613-05).
+
+| Command | |
+| --- | --- |
+| `hrstrap` | The state: off, searching or connected, the strap, its rate and contact |
+| `hrstrap scan [passive]`, `hrstrap scan stop`, `hrstrap found` | Scan (active, or passive: listening only) and list what was heard, Heart Rate Service first |
+| `hrstrap list`, `hrstrap remember N`, `hrstrap forget N` | The straps remembered; remember the Nth heard; forget one |
+| `hrstrap add ADDR TYPE [NAME]`, `hrstrap hold on\|off` | Remember an address; look for the straps without an app |
+| `hrstrap inject BPM [CONTACT [SECONDS]]` | A made-up reading (contact 0 unsupported, 1 no, 2 yes), for tests without a strap |
 
 ### Across firmware updates
 
@@ -766,7 +819,9 @@ setting (`CONFIG_DEV_USB`): {doc}`tether` too.
 | **Runs on a watch, from the tether slot: workouts** | Run recorded indoors on the receiver with the replayed route (`gnss replay`): start, laps, pause and resume, a restart in the middle (nothing lost but what an orderly restart writes anyway), resuming it from the app, saving; the receiver off after; the FIT file downloaded with `workouts.py` and decoded by fitdecode and fitparse. A Run started without a fix records, without positions; the watch lying still, it auto-paused after 4 s, as it should. The clock set from the receiver's time on a ready screen, from 2010 to the right UTC. Power while recording in [](#unawatch-power). Not yet outdoors: a real fix, the GNSS's time in a workout, distance and pace against a known course, steps and cadence while moving, an upload to Strava or Garmin Connect |
 | **Stand-ins, which nothing feeds** | Ambient light, microphone and die temperature are simulators |
 | **Runs on a watch, from the tether slot: the workouts' USB drive** | On Linux: the drive of FIT files, alone in a release build and beside the developer access in a debug one, its files identical to `workouts.py`'s, a workout saved while attached showing up, eject ({doc}`workouts`, decision 261128-142600-01). **macOS does not show it yet**: the Mac reads the device's descriptors and does not configure it; there, `workouts.py` over the developer access of a debug build gets the files. Windows not tried |
-| **Off** | No heart rate or buzzer. No GNSS fix seen yet: the watch has only been indoors |
+| **Runs on a watch, from the tether slot: the heart rate sensor** | The PAH8316 found at boot (product `0x8311`) with its supplies off; on the desk, through the HRM manager with `hrm plugged allow`, its FIFO read once a second with no error, its supplies on only while sampling and off again after, and no heart rate reported with nothing on the sensor (see [](#unawatch-sensors)). The Run app and the Workout app turn it on and the workout service sets the run scene; after a workout it stayed on, as PebbleOS keeps it for 10 minutes to catch the recovery, and a subscription's expiry turns it off (tried with one of a minute). Heart rate on Health's and the workouts' screens not seen: the activity service, which carries it there, stops while the watch is plugged in. **Not yet worn**: whether the heart rate, the intervals and HRV are right, the pulse gate's threshold and the touch value on skin need the watch on a wrist |
+| **Runs on a watch, from the tether slot: the field test app** | On the desk, plugged in, with `hrm plugged allow` and made-up strap readings: each of the eight tests' steps, logs, results and the PPG trace, the hand-over to Run and back, and the logs downloaded with `fieldtest.py` ({doc}`field-test`). **Not yet worn or outdoors**: it is the tool for those tests |
+| **Off** | No buzzer. No GNSS fix seen yet: the watch has only been indoors. SpO2 is an uncalibrated shell experiment only |
 | **Unknown** | Whether the haptics work: their rail and driver have not been checked on the watch. The panel is round, and the computed round mask fits it (see the photos) |
 
 Things to watch on a first boot:
@@ -815,10 +870,24 @@ in the decision log, from 261127-194845-01, the measurements in
 | BMI270 accelerometer | I2C4 `0x68`, INT2 on PA1 | `drivers/imu/bmi270` | Low power mode, 4 samples averaged, ±4 g, advanced power save; samples through the FIFO at its watermark interrupt, 12.5 to 100 Hz in batches of up to 128 (the accelerometer service's 125 at 25 Hz: an interrupt every 5 s); shakes from the feature engine's any-motion, which runs the part at 50 Hz; no double tap. Bosch's configuration file is loaded at boot |
 | BMM350 magnetometer | I2C4 `0x14` | `drivers/imu/bmm350` | Suspended unless sampled; sampled in its normal mode, read at its output data rate and compensated with the calibration in its OTP. The interrupt, on PC2, is not used |
 | MS5837-02BA01 barometer | I2C2 `0x76` | `drivers/pressure/ms5837.c` | Powered at boot through its LDO (ALTIMETER_EN, PG0, a `regulator-fixed`): 20 ms off, 10 ms on; a read converts the pressure and the temperature at OSR 4096, 9 ms each |
+| PAH8316LS heart rate | I2C2 `0x40`, INT1 on PF12 | `drivers/hrm/pah8316.c`, `lib/ppg` | Off (PPG_EN on PF13 and VLED_EN on PG10, two `regulator-fixed`) but while the HRM manager wants it; then the heart rate profile, 20 Hz on the green LEDs, or the HRV one, 25 Hz, a FIFO batch a second; the chip sets its LED current itself. Heart rate from the spectrum with the accelerometer's motion cancelled, beat-to-beat intervals at rest; no heart rate below 300 ppm of variation |
 
 The axes are PebbleOS's: X to 3 o'clock, Y to 12 o'clock, Z out of the face;
-the accelerometer gives the gravity vector, z = -1000 mg face up. The heart
-rate sensor is not covered here, the GNSS in its own section.
+the accelerometer gives the gravity vector, z = -1000 mg face up. The GNSS
+is in its own section.
+
+The heart rate sensor is driven without PixArt's closed library, from what
+was observed on its bus ({doc}`hardware`, section 2.7.2; decisions from
+261130-104810-01), with open algorithms. It serves PebbleOS's HRM manager,
+so Health's heart rate sampling (every 10 minutes by default), the workout
+service and the apps get its readings, and HRV's beat-to-beat intervals.
+SpO2 is not offered: it is uncalibrated, and only `ppg spo2` measures it.
+The manager keeps the sensor off while the watch is plugged in;
+`hrm plugged allow` lifts that on a bench, until a restart. Health and a
+workout's heart rate come on through the activity service, which also stops
+while the watch is plugged in (and while Health Tracking is off): on a bench
+the readings reach the HRM manager's subscribers (`hrm read`), not Health or
+a workout's screen.
 
 In the shell (debug builds):
 
@@ -829,11 +898,42 @@ In the shell (debug builds):
 | `bmi270` | The part's mode and the driver's counts: interrupts, FIFO reads, samples, overruns, shakes, watchdog services, bus errors |
 | `imu mag read`, `imu mag info` | One sample, in milligauss, sampling briefly if nothing samples |
 | `pressure` | One conversion, in pascals |
+| `hrm read`, `hrm plugged allow` | One heart rate through the HRM manager; let the sensor run while plugged in |
+| `ppg status` | The sensor's state, interrupts, batches and errors, the touch value, each channel's LED DAC and count, the last heart rate and its quality, the variation against the pulse threshold |
+| `ppg run hr [MIN]`, `ppg run hrv [MIN]`, `ppg run stop` | Keep the sensor sampling, as a workout does; `hrv` also collects beat-to-beat intervals |
+| `ppg hrv` | Mean interval, SDNN, RMSSD, rejected share and quality of the intervals kept |
+| `ppg spo2 [SECONDS]` | Experimental, uncalibrated SpO2 with the sensor otherwise idle: the ratio of ratios and each channel |
+| `ppg trace on`, `ppg trace off` | Log every sample, for `tools/una/ppg_trace.py` |
 
 Checks that need someone to move the watch: steps counted while walking with
 it, shakes (a flick of the wrist, `bmi270` counts them), the X and Y signs
 (3 o'clock down reads x = +1000 mg, 12 o'clock down y = +1000 mg), and the
 compass, its calibration (turning the watch round every axis) and its bearing.
+
+Checks of the heart rate that need the watch worn, with a chest strap (or a
+fingertip oximeter's pulse) to compare against, from a debug slot build with
+the console:
+
+1. **At rest**, sitting, the watch snug above the wrist bone: `hrm plugged
+   allow`, `ppg run hr 10`, then `ppg status` every minute. The heart rate
+   should be within 5 bpm of the strap's after the first 10 to 20 s, its
+   quality mostly above 80, and the variation thousands of ppm. Record it:
+   `ppg trace on` with `console.py --follow --for 300 > rest.log`, and the
+   strap's readings with their times.
+2. **Off the wrist**: take it off and lay it down mid-run: within about 10 s
+   `ppg status` should show heart rate 0 and a variation under 300 ppm; note
+   the touch value on and off the skin, which would give an off-wrist
+   detection.
+3. **Walking and running** (unplugged, through the Sport app's Run or Walk,
+   which shows `current_bpm`): compare with the strap every minute, and note
+   where it locks onto the cadence instead.
+4. **HRV**, lying still for 5 minutes: `ppg run hrv 6`, then `ppg hrv`, and the
+   strap's RMSSD if its app gives one.
+5. **Health's background sampling**, unplugged, for a few hours: Health's
+   heart rate card should fill every 10 minutes.
+6. **SpO2**, only for curiosity: `ppg spo2 30` on a still fingertip, beside a
+   fingertip oximeter; whether R falls as saturation rises tells which LED
+   slots are red.
 
 (unawatch-boot-trace)=
 
@@ -917,5 +1017,6 @@ phone.md
 hardware.md
 tether.md
 workouts.md
+field-test.md
 decisions/index.md
 ```

@@ -12,6 +12,10 @@
 //! FIT activity files from the journal: file_id, timer events, a record for each second the timer
 //! ran, laps, the session and the activity. Pure code, fed the journal's records in order.
 //!
+//! record.heart_rate is the heart rate shown, the strap's or the wrist's; both are also in every
+//! record as developer fields, wrist_hr and strap_hr (decision 261130-110613-01), and a strap's
+//! RR intervals in hrv messages.
+//!
 //! The header gives the size of the data, so a file is encoded twice: once with no output, which
 //! sizes it, then for real with that size.
 //!
@@ -49,7 +53,7 @@ typedef struct SportFitEncoder {
   uint32_t size;
   uint16_t crc;
   //! Local message types defined so far, one bit each.
-  uint8_t defined;
+  uint16_t defined;
   bool started;
   bool timer_running;
   uint16_t laps;

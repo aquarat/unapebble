@@ -7,8 +7,9 @@ design is on the board page ({doc}`index`, Workouts) and in the decision log
 from 261128-092921-01.
 
 What it records each second: the position, distance, speed and pace, the
-elevation (from the barometer, set from the GPS's altitude), the time, and the
-cadence while the watch counts steps. It has no heart rate.
+elevation (from the barometer, set from the GPS's altitude), the time, the
+cadence while the watch counts steps, and the heart rate of a Bluetooth chest
+strap and of the watch's own sensor, both at once.
 
 ## The buttons
 
@@ -103,6 +104,51 @@ keeps them through firmware updates.
 With the GPS on, the watch draws about 12 to 13 mA (measured indoors, the GPS
 searching): some 15 hours of recording on a full charge.
 
+## A heart rate strap
+
+Any chest strap with the standard Bluetooth Heart Rate Service works (Polar,
+Garmin's HRM-Dual and HRM-Pro, Wahoo TICKR and most others); it does not have
+to be paired with a phone, nor unpaired from one, though most take only one
+connection at a time.
+
+1. Put the strap on: most straps only advertise while worn, with the
+   electrodes moist.
+2. Open **Run**, **Walk** or **Bike**: the ready screen says
+   **UP: pair a HR strap**. Press **Up**, then **Pair a strap**. The straps
+   heard are listed by name and signal; **Select** the one you wear. Up to
+   four are remembered.
+
+   ```{thumbnail} images/workout-strap-pair.webp
+   :title: Looking for straps.
+   ```
+
+3. From then on, the ready screen looks for the remembered straps as soon as
+   the sport opens and shows the strap and its rate when connected. A strap
+   that drops out, or is taken off, is looked for again until the workout
+   ends.
+
+   ```{thumbnail} images/workout-strap-ready.webp
+   :title: The strap connected (here a made-up reading from the shell's `hrstrap inject`).
+   ```
+
+During the workout the heart rate field says **STRAP** while the strap's rate
+is shown, **WRIST** while the watch's own is (the strap off the skin, or out
+of reach). Both are recorded, and both are in the FIT file: the one shown as
+the heart rate every tool reads, and each as a field of its own, `strap_hr`
+and `wrist_hr`, which tools that know them can chart; the strap's beat-to-beat
+(RR) intervals are in it too, for HRV tools. Health's heart rate stays the
+watch's own.
+
+```{thumbnail} images/workout-strap-active.webp
+:title: The strap's heart rate in a run (a made-up reading).
+```
+
+To forget a strap: **Up** on the ready screen, select it, and select it again.
+
+Only one workout runs at a time: while the **Workout** app has one, the
+ready screen says **Workout app busy** and does not start; stop it in the
+Workout app first.
+
 ## Getting the workouts off the watch
 
 ### As a USB drive
@@ -192,7 +238,8 @@ Connect, **Import Data**; on intervals.icu, **Import**.
 
 ## Not yet
 
-- No heart rate: the watch's sensor has no driver.
+- The watch's own heart rate sensor has no driver yet: the strap is the only
+  heart rate until it does.
 - Cadence needs the watch's clock to be set, which it does from the GPS
   before a workout once the GPS has the time.
 - No list of past workouts on the watch itself; the computer lists them.

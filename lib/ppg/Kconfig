@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The unapebble authors
+# SPDX-License-Identifier: Apache-2.0
+
+config PPG
+    bool "PPG algorithms"
+    help
+      Heart rate, heart rate variability and (experimental, uncalibrated)
+      SpO2 estimation from the samples of an optical heart rate sensor
+      (pbl/ppg/ppg.h).

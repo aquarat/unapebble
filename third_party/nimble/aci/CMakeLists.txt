@@ -4,6 +4,7 @@
 if(CONFIG_NIMBLE_ACI_BLUENRG2)
   pbl_library()
   pbl_library_sources(
+    central.c
     gap.c
     gattc.c
     gatts.c

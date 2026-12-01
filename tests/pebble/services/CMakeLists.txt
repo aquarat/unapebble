@@ -452,6 +452,8 @@ pbl_clar_test(test_hrm_manager
     tests/fakes/fake_rtc.c
     tests/fakes/fake_accel_service.c
   OVERRIDES dummy_board
+  # A driver that measures SpO2, as the GH3X2X does
+  DEFINES CONFIG_HRM_SPO2
 )
 
 pbl_clar_test(test_app_glance_service
@@ -486,5 +488,20 @@ pbl_clar_test(test_voice_speex
   DEFINES CONFIG_SCRATCH_HEAP_SIZE=1048576
   LIBS speex
   INCLUDES third_party/speex third_party/speex/speex/include
+  OVERRIDES dummy_board
+)
+
+pbl_clar_test(test_hr_strap_parse
+  SOURCES
+    pebble/services/hr_strap/parse.c
+)
+
+pbl_clar_test(test_hr_strap_store
+  MODULES pfs
+  SOURCES
+    pebble/services/hr_strap/store.c
+  INCLUDES pebble/services/hr_strap
+  PLATFORMS emery
+  DEFINES DUMA_DISABLED
   OVERRIDES dummy_board
 )

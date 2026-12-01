@@ -39,6 +39,8 @@ typedef enum SportJournalType {
   SportJournalType_Sample = 1,
   SportJournalType_Event = 2,
   SportJournalType_Time = 3,
+  //! RR intervals from a heart rate strap, as they came in the second before.
+  SportJournalType_Rr = 4,
   //! Erased flash: nothing written yet.
   SportJournalType_Erased = 0xff,
 } SportJournalType;
@@ -97,6 +99,7 @@ typedef struct PBL_PACKED SportJournalSample {
   uint16_t speed_cm_s;
   //! 0.2 m above -500 m, the FIT altitude's scale, or SPORT_JOURNAL_NO_ELEVATION.
   uint16_t elevation;
+  //! The heart rate shown: the strap's while it has contact, the wrist's otherwise.
   uint8_t hr_bpm;
   //! Steps a minute, or revolutions a minute on a bike.
   uint8_t cadence;
@@ -129,17 +132,30 @@ typedef struct PBL_PACKED SportJournalTime {
   uint8_t reserved[14];
 } SportJournalTime;
 
+#define SPORT_JOURNAL_MAX_RR 10
+
+//! RR intervals, beat to beat, in 1/1024 s as the Heart Rate Service gives them.
+typedef struct PBL_PACKED SportJournalRr {
+  uint8_t count;
+  uint8_t reserved;
+  uint16_t rr[SPORT_JOURNAL_MAX_RR];
+} SportJournalRr;
+
 typedef struct PBL_PACKED SportJournalRecord {
   uint8_t type;
   //! Sample: SportJournalSampleFlag bits.
   uint8_t flags;
-  uint16_t reserved;
+  //! Sample: the heart rates of the wrist's sensor and of a strap, bpm, 0 for none, whichever
+  //! sample.hr_bpm shows; 0 in other records, and in samples recorded before there were two.
+  uint8_t wrist_hr;
+  uint8_t strap_hr;
   //! Seconds since the start, pauses included.
   uint32_t time_s;
   union PBL_PACKED {
     SportJournalSample sample;
     SportJournalStats stats;
     SportJournalTime time;
+    SportJournalRr rr;
     //! The event of a record that has no statistics.
     uint8_t event;
     uint8_t raw[22];

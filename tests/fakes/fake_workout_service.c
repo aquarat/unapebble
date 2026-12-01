@@ -33,12 +33,35 @@ void workout_service_set_active_kcalories(int32_t active) {
   s_active_kcal = active;
 }
 
+static WorkoutServiceClient s_client;
+
+bool workout_service_get_current_workout_client(WorkoutServiceClient *client_out) {
+  if (s_is_ongoing && client_out) {
+    *client_out = s_client;
+  }
+  return s_is_ongoing;
+}
+
+bool workout_service_start_workout_for(ActivitySessionType type, WorkoutServiceClient client) {
+  if (s_is_ongoing) {
+    return false;
+  }
+  s_is_ongoing = true;
+  s_client = client;
+  return true;
+}
+
+bool workout_service_set_auto_paused(bool auto_paused) {
+  return s_is_ongoing;
+}
+
 bool workout_service_is_workout_ongoing(void) {
   return s_is_ongoing;
 }
 
 bool workout_service_start_workout(ActivitySessionType type) {
   s_is_ongoing = true;
+  s_client = WorkoutServiceClient_Workout;
   return true;
 }
 

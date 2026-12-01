@@ -22,6 +22,8 @@
 #define FREE_RESERVE (CONFIG_APP_SPORT_FREE_RESERVE_KIB * 1024U)
 // Activities looked at when pruning.
 #define MAX_SCANNED 64
+// RR intervals are gathered for at most this long into a record of SPORT_JOURNAL_MAX_RR.
+#define RR_GATHER_S 8
 
 _Static_assert(CONFIG_APP_SPORT_FLUSH_S < BUFFERED_RECORDS - 4, "flush interval");
 
@@ -35,6 +37,8 @@ typedef struct SportRecorder {
   uint16_t index;
   uint16_t buffered;
   uint16_t samples_buffered;
+  //! RR intervals gathered, not yet a record.
+  SportJournalRecord rr;
   SportJournalRecord buffer[BUFFERED_RECORDS];
 } SportRecorder;
 
@@ -221,6 +225,12 @@ static void prv_append(SportJournalRecord *rec, bool flush) {
   }
 }
 
+static void prv_rr_out(void);
+
+static bool prv_rr_pending(void) {
+  return s_rec.rr.type == SportJournalType_Rr && s_rec.rr.rr.count > 0;
+}
+
 static void prv_event_locked(uint8_t event, uint32_t time_s) {
   SportJournalRecord rec = {
     .type = SportJournalType_Event,
@@ -286,6 +296,7 @@ bool sport_recorder_resume(uint32_t start_utc, uint32_t time_s) {
 
 void sport_recorder_abandon(void) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  prv_rr_out();
   prv_flush();
   s_rec.active = false;
   pbl_mutex_unlock(&s_lock);
@@ -333,6 +344,8 @@ void sport_recorder_sample(const SportEngine *engine, const SportSample *sample,
     flags |= SportJournalSampleFlag_Hr;
     s->hr_bpm = sample->hr_bpm;
   }
+  rec.wrist_hr = sample->wrist_hr;
+  rec.strap_hr = sample->strap_hr;
   if (sample->flags & SportSampleFlag_Cadence) {
     flags |= SportJournalSampleFlag_Cadence;
     s->cadence = (uint8_t)PBL_MIN(sample->cadence, UINT8_MAX);
@@ -362,6 +375,37 @@ void sport_recorder_sample(const SportEngine *engine, const SportSample *sample,
 
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
   prv_append(&rec, false);
+  pbl_mutex_unlock(&s_lock);
+}
+
+// Called with s_lock held.
+static void prv_rr_out(void) {
+  if (prv_rr_pending()) {
+    SportJournalRecord rec = s_rec.rr;
+    s_rec.rr.rr.count = 0;
+    prv_append(&rec, false);
+  }
+}
+
+void sport_recorder_rr(const SportSample *sample, uint32_t time_s) {
+  if (sample->num_rr == 0) {
+    return;
+  }
+
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  for (size_t i = 0; i < sample->num_rr; i++) {
+    if (s_rec.rr.rr.count == SPORT_JOURNAL_MAX_RR) {
+      prv_rr_out();
+    }
+    if (s_rec.rr.rr.count == 0) {
+      s_rec.rr = (SportJournalRecord){.type = SportJournalType_Rr, .time_s = time_s};
+      memset(s_rec.rr.raw, 0, sizeof(s_rec.rr.raw));
+    }
+    s_rec.rr.rr.rr[s_rec.rr.rr.count++] = sample->rr[i];
+  }
+  if (time_s - s_rec.rr.time_s >= RR_GATHER_S) {
+    prv_rr_out();
+  }
   pbl_mutex_unlock(&s_lock);
 }
 
@@ -400,6 +444,7 @@ void sport_recorder_time(uint32_t gnss_utc, uint32_t rtc_utc, uint32_t time_s) {
 
 void sport_recorder_flush(void) {
   pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  prv_rr_out();
   prv_flush();
   pbl_mutex_unlock(&s_lock);
 }
@@ -417,6 +462,7 @@ void sport_recorder_finish(const SportEngine *engine, uint32_t time_s) {
     pbl_mutex_unlock(&s_lock);
     return;
   }
+  prv_rr_out();
   sport_recorder_pack_stats(&engine->total, SportJournalEvent_Stop,
                             s_rec.truncated ? SportJournalStopFlag_Truncated : 0, engine->num_laps,
                             &rec.stats);
