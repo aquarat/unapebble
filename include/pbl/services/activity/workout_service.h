@@ -45,7 +45,9 @@ void workout_service_init(void);
 /**
  * @brief Signal that the workout app was opened.
  *
- * Cancels the abandoned workout reminder. Must be called from the app task.
+ * Cancels the abandoned workout reminder, and starts reading the heart rate sensor, for
+ * workout_service_get_wrist_hr(), until the frontend closes (bounded to an hour, or to the
+ * recovery window after a workout). Must be called from the app task.
  */
 void workout_service_frontend_opened(void);
 
@@ -243,5 +245,36 @@ typedef struct WorkoutServiceMetrics {
  * @return true if a workout is ongoing.
  */
 bool workout_service_get_current_workout_metrics(WorkoutServiceMetrics *metrics_out);
+
+/** @brief What the wrist's heart rate sensor gives, see workout_service_get_wrist_hr(). */
+typedef enum WorkoutServiceWristHrState {
+  /** Not read: no frontend open and no workout, heart rate off in the settings, or no sensor. */
+  WorkoutServiceWristHr_Off,
+  /** Read, but no pulse in the last few seconds. */
+  WorkoutServiceWristHr_NoPulse,
+  /** The sensor says the watch is off the wrist. */
+  WorkoutServiceWristHr_OffWrist,
+  /** A pulse. */
+  WorkoutServiceWristHr_Pulse,
+} WorkoutServiceWristHrState;
+
+/** @brief The wrist's heart rate. */
+typedef struct WorkoutServiceWristHr {
+  WorkoutServiceWristHrState state;
+  /** Beats per minute, with @ref WorkoutServiceWristHr_Pulse. */
+  uint8_t bpm;
+} WorkoutServiceWristHr;
+
+/**
+ * @brief Get the wrist's last heart rate reading.
+ *
+ * The workout service reads the sensor itself while a workout runs and while a frontend is open,
+ * so that a ready screen can show the pulse before the workout starts; it feeds the workout's
+ * heart rate whether or not Health's activity tracking runs. The reading is the sensor's, not
+ * smoothed as the workout's current_bpm is.
+ *
+ * @return The reading.
+ */
+WorkoutServiceWristHr workout_service_get_wrist_hr(void);
 
 /** @} */

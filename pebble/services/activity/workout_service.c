@@ -24,6 +24,7 @@
 #include <apps/system/workout/utils.h>
 #include <kernel/events.h>
 #include <kernel/pebble_tasks.h>
+#include <process_management/app_install_types.h>
 
 PBL_LOG_MODULE_DECLARE(service_activity, CONFIG_SERVICE_ACTIVITY_LOG_LEVEL);
 
@@ -32,6 +33,13 @@ PBL_LOG_MODULE_DECLARE(service_activity, CONFIG_SERVICE_ACTIVITY_LOG_LEVEL);
 #define WORKOUT_ACTIVE_HR_SUBSCRIPTION_TS_EXPIRE  (PBL_SEC_PER_HOUR)
 #define WORKOUT_ABANDONED_NOTIFICATION_TIMEOUT_MS (55 * PBL_MSEC_PER_MIN)
 #define WORKOUT_ABANDON_WORKOUT_TIMEOUT_MS        (5 * PBL_MSEC_PER_MIN)
+
+// The wrist's heart rate subscription of a frontend open without a workout (its ready screen)
+// expires after this, in case the frontend never says it closed; after a workout, after the
+// recovery window of WORKOUT_ENDED_HR_SUBSCRIPTION_TS_EXPIRE, as the app's subscription does.
+#define WORKOUT_WRIST_HR_READY_EXPIRE_S (PBL_SEC_PER_HOUR)
+// A wrist reading older than this is no pulse.
+#define WORKOUT_WRIST_HR_MAX_AGE_S 5
 
 // Number of recent raw BPM samples used to reject motion-driven spikes in the live workout HR.
 // Small so it tracks real rapid changes (intervals) while still discarding single-sample outliers.
@@ -87,6 +95,18 @@ typedef struct WorkoutServiceData {
   time_t last_workout_end_ts;
   time_t frontend_last_opened_ts;
   HRMSessionRef hrm_session;
+  bool frontend_open;
+  // A workout stopped since the frontend opened.
+  bool frontend_workout_ended;
+
+  // The workout service's own heart rate subscription, on SysWorkq, so that a workout gets the
+  // wrist's heart rate whether or not the activity service runs. Open while a workout runs or a
+  // frontend is open; the activity service's heart rate events are ignored while it is.
+  HRMSessionRef wrist_session;
+  // The last usable reading of that subscription.
+  uint8_t wrist_bpm;
+  bool wrist_off_wrist;
+  time_t wrist_ts; // Time since boot, 0 for none
 
   CurrentWorkoutData *current_workout;
 } WorkoutServiceData;
@@ -352,7 +372,9 @@ void workout_service_health_event_handler(PebbleHealthEvent *event) {
     if (event->type == HealthEventMovementUpdate) {
       HealthEventMovementUpdateData movement_update = event->data.movement_update;
       prv_handle_movement_update(&movement_update);
-    } else if (event->type == HealthEventHeartRateUpdate) {
+    } else if (event->type == HealthEventHeartRateUpdate &&
+               s_workout_data.wrist_session == HRM_INVALID_SESSION_REF) {
+      // With a subscription of its own, the same readings come from it.
       HealthEventHeartRateUpdateData heart_rate_update = event->data.heart_rate_update;
       prv_handle_heart_rate_update(&heart_rate_update);
     }
@@ -391,6 +413,136 @@ unlock:
 }
 
 // ---------------------------------------------------------------------------------------
+// The wrist's heart rate subscription
+
+#ifdef CONFIG_HRM
+// Packs a reading into the payload of a SysWorkq call.
+#define WRIST_READING_BPM(v)       ((uint8_t)((v) & 0xff))
+#define WRIST_READING_CONF(v)      ((uint8_t)(((v) >> 8) & 0xff))
+#define WRIST_READING_OFF_WRIST(v) ((((v) >> 16) & 1) != 0)
+
+// On SysWorkq, after the HRM manager's lock is released.
+static void prv_wrist_reading_cb(void *data) {
+  const uintptr_t v = (uintptr_t)data;
+  const uint8_t bpm = WRIST_READING_BPM(v);
+  const bool off_wrist = WRIST_READING_OFF_WRIST(v);
+
+  if (!off_wrist && (bpm < ACTIVITY_DEFAULT_MIN_HR || bpm > ACTIVITY_DEFAULT_MAX_HR)) {
+    return;
+  }
+
+  prv_lock();
+  {
+    if (s_workout_data.wrist_session == HRM_INVALID_SESSION_REF) {
+      // Closed since
+      goto unlock;
+    }
+    s_workout_data.wrist_bpm = off_wrist ? 0 : bpm;
+    s_workout_data.wrist_off_wrist = off_wrist;
+    s_workout_data.wrist_ts = time_get_uptime_seconds();
+
+    if (s_workout_data.current_workout) {
+      HealthEventHeartRateUpdateData update = {
+        .current_bpm = s_workout_data.wrist_bpm,
+        .off_wrist = off_wrist,
+        .is_filtered = false,
+        .confidence = WRIST_READING_CONF(v),
+      };
+      prv_handle_heart_rate_update(&update);
+    }
+  }
+unlock:
+  prv_unlock();
+}
+
+// Called by the HRM manager on SysWorkq with its lock held: the workout lock is taken in that
+// order elsewhere (workout, then HRM), so the reading is handled in a call of its own.
+PBL_T_STATIC void prv_wrist_hrm_cb(PebbleHRMEvent *event, void *context) {
+  if (event->event_type != HRMEvent_BPM) {
+    return;
+  }
+  const uintptr_t v = (uintptr_t)event->bpm.bpm | ((uintptr_t)event->bpm.confidence << 8) |
+                      ((uintptr_t)(event->bpm.off_wrist ? 1 : 0) << 16);
+  pbl_sys_work_call(prv_wrist_reading_cb, (void *)v);
+}
+
+// On SysWorkq: open, renew or close the subscription for the current state.
+PBL_T_STATIC void prv_wrist_session_update(void *unused) {
+  prv_lock();
+  {
+    HRMSessionRef *session = &s_workout_data.wrist_session;
+    const bool workout = s_workout_data.current_workout != nullptr;
+    const bool wanted = workout || s_workout_data.frontend_open;
+
+    if (*session != HRM_INVALID_SESSION_REF &&
+        !sys_hrm_manager_get_subscription_info(*session, nullptr, nullptr, nullptr, nullptr)) {
+      // Expired
+      *session = HRM_INVALID_SESSION_REF;
+    }
+
+    if (wanted) {
+      const uint16_t expire_s = workout ? 0
+                                : s_workout_data.frontend_workout_ended
+                                    ? WORKOUT_ENDED_HR_SUBSCRIPTION_TS_EXPIRE
+                                    : WORKOUT_WRIST_HR_READY_EXPIRE_S;
+      if (*session == HRM_INVALID_SESSION_REF) {
+        *session =
+            hrm_manager_subscribe_with_callback(INSTALL_ID_INVALID, 1, expire_s, HRMFeature_BPM,
+                                                false /*low_latency*/, prv_wrist_hrm_cb, nullptr);
+        PBL_LOG_DBG("wrist HR subscribed: %" PRIu32, (uint32_t)*session);
+      } else {
+        sys_hrm_manager_set_update_interval(*session, 1, expire_s);
+      }
+    } else if (*session != HRM_INVALID_SESSION_REF) {
+      sys_hrm_manager_unsubscribe(*session);
+      *session = HRM_INVALID_SESSION_REF;
+      PBL_LOG_DBG("wrist HR unsubscribed");
+    }
+
+    if (*session == HRM_INVALID_SESSION_REF) {
+      s_workout_data.wrist_bpm = 0;
+      s_workout_data.wrist_off_wrist = false;
+      s_workout_data.wrist_ts = 0;
+    }
+  }
+  prv_unlock();
+}
+#endif // CONFIG_HRM
+
+static void prv_wrist_session_schedule(void) {
+#ifdef CONFIG_HRM
+  pbl_sys_work_call(prv_wrist_session_update, nullptr);
+#endif
+}
+
+WorkoutServiceWristHr workout_service_get_wrist_hr(void) {
+  WorkoutServiceWristHr rv = {.state = WorkoutServiceWristHr_Off};
+
+#ifdef CONFIG_HRM
+  if (!activity_prefs_heart_rate_is_enabled()) {
+    return rv;
+  }
+
+  prv_lock();
+  if (s_workout_data.wrist_session != HRM_INVALID_SESSION_REF) {
+    const time_t now_ts = time_get_uptime_seconds();
+    if (s_workout_data.wrist_ts == 0 ||
+        now_ts - s_workout_data.wrist_ts > WORKOUT_WRIST_HR_MAX_AGE_S) {
+      rv.state = WorkoutServiceWristHr_NoPulse;
+    } else if (s_workout_data.wrist_off_wrist) {
+      rv.state = WorkoutServiceWristHr_OffWrist;
+    } else {
+      rv.state = WorkoutServiceWristHr_Pulse;
+      rv.bpm = s_workout_data.wrist_bpm;
+    }
+  }
+  prv_unlock();
+#endif
+
+  return rv;
+}
+
+// ---------------------------------------------------------------------------------------
 void workout_service_init(void) {
   pbl_mutex_init(&s_workout_data.s_workout_mutex);
   pbl_wallclock_work_init(&s_workout_data.second_timer, prv_workout_timer_cb);
@@ -406,9 +558,12 @@ void workout_service_frontend_opened(void) {
         sys_hrm_manager_app_subscribe(app_get_app_id(), 1, 0, HRMFeature_BPM);
 #endif // CONFIG_HRM
     s_workout_data.frontend_last_opened_ts = time_get_uptime_seconds();
+    s_workout_data.frontend_open = true;
+    s_workout_data.frontend_workout_ended = false;
     prv_put_event(PebbleWorkoutEvent_FrontendOpened);
   }
   prv_unlock();
+  prv_wrist_session_schedule();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -453,9 +608,11 @@ void workout_service_frontend_closed(void) {
     }
 #endif // CONFIG_HRM
 
+    s_workout_data.frontend_open = false;
     prv_put_event(PebbleWorkoutEvent_FrontendClosed);
   }
   prv_unlock();
+  prv_wrist_session_schedule();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -520,6 +677,9 @@ bool workout_service_start_workout_for(ActivitySessionType type, WorkoutServiceC
   }
 unlock:
   prv_unlock();
+  if (rv) {
+    prv_wrist_session_schedule();
+  }
   return rv;
 }
 
@@ -617,6 +777,10 @@ bool workout_service_stop_workout(void) {
     hrm_manager_set_activity_scene(HRMActivityScene_Default);
 #endif // CONFIG_HRM
 
+    if (s_workout_data.frontend_open) {
+      s_workout_data.frontend_workout_ended = true;
+    }
+
     PBL_LOG_INFO("Stopping a workout with type: %d", wrkt->type);
     prv_put_event(PebbleWorkoutEvent_Stopped);
 
@@ -624,6 +788,7 @@ bool workout_service_stop_workout(void) {
     s_workout_data.current_workout = nullptr;
   }
   prv_unlock();
+  prv_wrist_session_schedule();
 
   if (save_session) {
     activity_sessions_prv_add_activity_session(&session_to_save);
