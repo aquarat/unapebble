@@ -71,3 +71,7 @@ PBL_WEAK bool workout_service_get_current_workout_info(int32_t *steps_out, int32
                                                        HRZone *current_hr_zone_out) {
   return false;
 }
+
+PBL_WEAK WorkoutServiceWristHr workout_service_get_wrist_hr(void) {
+  return (WorkoutServiceWristHr){.state = WorkoutServiceWristHr_Off};
+}

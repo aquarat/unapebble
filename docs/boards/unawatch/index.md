@@ -610,8 +610,12 @@ Until then (the watch here read 2010) there are no steps or cadence, and
 workouts are named by the wrong clock, while their FIT files take the GNSS's
 time once the receiver gives one. Heart rate comes from the wrist's sensor,
 through the HRM manager and the workout service, once it has a driver, and
-from a Bluetooth chest strap at the same time: both are recorded, the strap's
-is shown while it has contact (decisions 261130-110613-01 to -03,
+from a Bluetooth chest strap at the same time. The workout service subscribes
+to the sensor itself while a workout runs or a sport app is open, so the
+wrist's rate reaches the workout with Health's tracking off and shows on the
+ready screen, and it then ignores the activity service's heart rate events,
+which carry the same readings (decision 261201-084824-01). Both are
+recorded, the strap's is shown while it has contact (decisions 261130-110613-01 to -03,
 [](#unawatch-heart-rate-straps)). Each workout
 is kept on the watch and can be downloaded as a FIT activity file,
 which Strava, Garmin Connect, intervals.icu and the like import.

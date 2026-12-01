@@ -5,7 +5,7 @@
 #include <pbl/services/activity/activity.h>
 #include <pbl/services/activity/activity_calculators.h>
 #include <pbl/services/activity/workout_service.h>
-#include <pbl/services/hrm/hrm_manager.h>
+#include <pbl/services/hrm/hrm_manager_private.h>
 #include <pbl/services/time.h>
 #include <pbl/util/units.h>
 
@@ -74,6 +74,11 @@ uint8_t activity_prefs_heart_get_zone3_threshold(void) {
   return 172;
 }
 
+static bool s_hr_enabled;
+bool activity_prefs_heart_rate_is_enabled(void) {
+  return s_hr_enabled;
+}
+
 static HRMonitoringInterval s_hrm_measurement_interval;
 HRMonitoringInterval activity_prefs_get_hrm_measurement_interval(void) {
   return s_hrm_measurement_interval;
@@ -85,6 +90,10 @@ AppInstallId app_get_app_id(void) {
 
 // ---------------------------------------------------------------------------------------
 
+// The app's subscription (sys_hrm_manager_app_subscribe), and the workout service's own
+#define APP_SESSION   1
+#define WRIST_SESSION 2
+
 static bool s_hrm_subscribed;
 static uint32_t s_hrm_expiration;
 static HRMFeature s_hrm_features;
@@ -93,10 +102,46 @@ HRMSessionRef sys_hrm_manager_app_subscribe(AppInstallId app_id, uint32_t update
   s_hrm_subscribed = true;
   s_hrm_expiration = expire_s;
   s_hrm_features = features;
-  return 1;
+  return APP_SESSION;
+}
+
+static bool s_wrist_subscribed;
+static bool s_wrist_subscribe_fails;
+static int s_wrist_subscriptions;
+static uint32_t s_wrist_interval;
+static uint32_t s_wrist_expiration;
+static HRMFeature s_wrist_features;
+static HRMSubscriberCallback s_wrist_cb;
+HRMSessionRef hrm_manager_subscribe_with_callback(AppInstallId app_id, uint32_t update_interval_s,
+                                                  uint16_t expire_s, HRMFeature features,
+                                                  bool low_latency, HRMSubscriberCallback callback,
+                                                  void *context) {
+  if (s_wrist_subscribe_fails) {
+    return HRM_INVALID_SESSION_REF;
+  }
+  cl_assert(!s_wrist_subscribed);
+  cl_assert(callback);
+  s_wrist_subscribed = true;
+  s_wrist_subscriptions++;
+  s_wrist_interval = update_interval_s;
+  s_wrist_expiration = expire_s;
+  s_wrist_features = features;
+  s_wrist_cb = callback;
+  return WRIST_SESSION;
+}
+
+bool sys_hrm_manager_get_subscription_info(HRMSessionRef session, AppInstallId *app_id,
+                                           uint32_t *update_interval_s, uint16_t *expire_s,
+                                           HRMFeature *features) {
+  return session == WRIST_SESSION ? s_wrist_subscribed : s_hrm_subscribed;
 }
 
 bool sys_hrm_manager_unsubscribe(HRMSessionRef ref) {
+  if (ref == WRIST_SESSION) {
+    s_wrist_subscribed = false;
+    s_wrist_expiration = 0;
+    return true;
+  }
   s_hrm_subscribed = false;
   s_hrm_expiration = 0;
   return true;
@@ -104,6 +149,11 @@ bool sys_hrm_manager_unsubscribe(HRMSessionRef ref) {
 
 bool sys_hrm_manager_set_update_interval(HRMSessionRef session, uint32_t update_interval_s,
                                          uint16_t expire_s) {
+  if (session == WRIST_SESSION) {
+    s_wrist_interval = update_interval_s;
+    s_wrist_expiration = expire_s;
+    return true;
+  }
   s_hrm_expiration = expire_s;
   return true;
 }
@@ -162,7 +212,18 @@ static void prv_inc_steps_and_put_event(int steps) {
 #define CONF_LOW  (75)
 #define CONF_POOR (40)
 
-static void prv_put_hr_event(int bpm, bool off_wrist, uint8_t confidence) {
+// A reading of the workout service's own subscription, as the HRM manager gives it.
+static void prv_put_wrist_reading(int bpm, bool off_wrist, uint8_t confidence) {
+  cl_assert(s_wrist_subscribed);
+  PebbleHRMEvent event = {
+    .event_type = HRMEvent_BPM,
+    .bpm = {.bpm = bpm, .confidence = confidence, .off_wrist = off_wrist},
+  };
+  s_wrist_cb(&event, nullptr);
+}
+
+// The activity service's heart rate event.
+static void prv_put_activity_hr_event(int bpm, bool off_wrist, uint8_t confidence) {
   PebbleEvent event = {
     .type = PEBBLE_HEALTH_SERVICE_EVENT,
     .health_event = {
@@ -175,6 +236,10 @@ static void prv_put_hr_event(int bpm, bool off_wrist, uint8_t confidence) {
   event_put(&event);
 
   workout_service_health_event_handler(&event.health_event);
+}
+
+static void prv_put_hr_event(int bpm, bool off_wrist, uint8_t confidence) {
+  prv_put_wrist_reading(bpm, off_wrist, confidence);
 }
 
 static void prv_put_bpm_event(int bpm, uint8_t confidence) {
@@ -210,6 +275,14 @@ void test_workout_service__initialize(void) {
   s_hrm_subscribed = false;
   s_hrm_features = HRMFeature_BPM;
   s_hrm_measurement_interval = HRMonitoringInterval_10Min;
+  s_hr_enabled = true;
+  s_wrist_subscribed = false;
+  s_wrist_subscribe_fails = false;
+  s_wrist_subscriptions = 0;
+  s_wrist_interval = 0;
+  s_wrist_expiration = 0;
+  s_wrist_features = 0;
+  s_wrist_cb = nullptr;
   RESET_FAKE(workout_utils_send_abandoned_workout_notification);
   s_session_notifications = 0;
   s_saved_session = (ActivitySession){};
@@ -1178,4 +1251,181 @@ void test_workout_service__auto_pause_and_pause_overlap(void) {
   prv_inc_time(10);
   cl_assert(workout_service_get_current_workout_info(NULL, &duration_s, NULL, NULL, NULL));
   cl_assert_equal_i(duration_s, 20);
+}
+
+// ---------------------------------------------------------------------------------------
+// The wrist's heart rate reaches the workout through the service's own subscription, with no
+// activity service (Health's tracking off) to post heart rate events.
+void test_workout_service__wrist_hr_without_activity_tracking(void) {
+  cl_assert(!s_wrist_subscribed);
+  cl_assert(workout_service_start_workout_for(ActivitySessionType_Run, WorkoutServiceClient_Sport));
+
+  cl_assert(s_wrist_subscribed);
+  cl_assert_equal_i(s_wrist_interval, 1);
+  cl_assert_equal_i(s_wrist_expiration, 0);
+  cl_assert_equal_i(s_wrist_features, HRMFeature_BPM);
+
+  prv_put_wrist_reading(110, false, CONF_HIGH);
+  prv_inc_time(10);
+  prv_put_wrist_reading(120, false, CONF_HIGH);
+
+  WorkoutServiceMetrics metrics;
+  cl_assert(workout_service_get_current_workout_metrics(&metrics));
+  cl_assert_equal_i(metrics.current_bpm, 120);
+  cl_assert_equal_i(metrics.hr_samples, 2);
+  cl_assert_equal_i(metrics.avg_bpm, 115);
+  cl_assert_equal_i(metrics.hr_zone_time_s[HRZone_Zone0], 10);
+
+  // Readings the activity service drops as not a heart rate are dropped here too
+  prv_put_wrist_reading(20, false, CONF_HIGH);
+  prv_put_wrist_reading(0, false, 0);
+  cl_assert(workout_service_get_current_workout_metrics(&metrics));
+  cl_assert_equal_i(metrics.hr_samples, 2);
+
+  cl_assert(workout_service_stop_workout());
+  cl_assert(!s_wrist_subscribed);
+}
+
+// ---------------------------------------------------------------------------------------
+// With Health's tracking on, the activity service posts the same readings as heart rate events:
+// they are not counted a second time.
+void test_workout_service__activity_hr_events_not_counted_twice(void) {
+  cl_assert(workout_service_start_workout(ActivitySessionType_Run));
+
+  prv_put_wrist_reading(100, false, CONF_HIGH);
+  prv_put_activity_hr_event(100, false, CONF_HIGH);
+  prv_inc_time(5);
+  prv_put_wrist_reading(110, false, CONF_HIGH);
+  prv_put_activity_hr_event(150, false, CONF_HIGH);
+
+  WorkoutServiceMetrics metrics;
+  cl_assert(workout_service_get_current_workout_metrics(&metrics));
+  cl_assert_equal_i(metrics.hr_samples, 2);
+  cl_assert_equal_i(metrics.avg_bpm, 105);
+  cl_assert_equal_i(metrics.current_bpm, 110);
+
+  // Nor is an off-wrist event of the activity service's taken
+  prv_put_activity_hr_event(0, true, 0);
+  cl_assert(workout_service_get_current_workout_metrics(&metrics));
+  cl_assert_equal_i(metrics.current_bpm, 110);
+}
+
+// ---------------------------------------------------------------------------------------
+// Without a subscription of its own, the activity service's events are still used.
+void test_workout_service__activity_hr_events_without_own_subscription(void) {
+  s_wrist_subscribe_fails = true;
+  cl_assert(workout_service_start_workout(ActivitySessionType_Run));
+  cl_assert(!s_wrist_subscribed);
+
+  prv_put_activity_hr_event(100, false, CONF_HIGH);
+  prv_inc_time(5);
+  prv_put_activity_hr_event(120, false, CONF_HIGH);
+
+  WorkoutServiceMetrics metrics;
+  cl_assert(workout_service_get_current_workout_metrics(&metrics));
+  cl_assert_equal_i(metrics.hr_samples, 2);
+  cl_assert_equal_i(metrics.avg_bpm, 110);
+}
+
+// ---------------------------------------------------------------------------------------
+// A frontend open before its workout starts reads the sensor for its ready screen.
+void test_workout_service__wrist_hr_before_the_workout(void) {
+  prv_inc_time(PBL_SEC_PER_MIN);
+
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_Off);
+
+  workout_service_frontend_opened();
+  cl_assert(s_wrist_subscribed);
+  cl_assert_equal_i(s_wrist_interval, 1);
+  // Bounded, in case the frontend never says it closed
+  cl_assert_equal_i(s_wrist_expiration, PBL_SEC_PER_HOUR);
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_NoPulse);
+
+  prv_put_wrist_reading(72, false, CONF_LOW);
+  WorkoutServiceWristHr hr = workout_service_get_wrist_hr();
+  cl_assert_equal_i(hr.state, WorkoutServiceWristHr_Pulse);
+  cl_assert_equal_i(hr.bpm, 72);
+
+  // A pulse that stops is no pulse after a few seconds
+  prv_inc_time(5);
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_Pulse);
+  prv_inc_time(1);
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_NoPulse);
+
+  prv_put_wrist_reading(0, true, 0);
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_OffWrist);
+
+  // Heart rate off in the settings: the sensor gives nothing
+  s_hr_enabled = false;
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_Off);
+  s_hr_enabled = true;
+
+  workout_service_frontend_closed();
+  cl_assert(!s_wrist_subscribed);
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_Off);
+}
+
+// ---------------------------------------------------------------------------------------
+// The ready screen's readings are not the workout's; once it starts the subscription is the
+// workout's, and after it stops the subscription keeps the recovery window, as the app's does.
+void test_workout_service__wrist_hr_through_a_workout(void) {
+  prv_inc_time(PBL_SEC_PER_MIN);
+
+  workout_service_frontend_opened();
+  prv_put_wrist_reading(80, false, CONF_HIGH);
+
+  cl_assert(workout_service_start_workout_for(ActivitySessionType_Run, WorkoutServiceClient_Sport));
+  // The same subscription, no longer expiring
+  cl_assert_equal_i(s_wrist_subscriptions, 1);
+  cl_assert_equal_i(s_wrist_expiration, 0);
+
+  WorkoutServiceMetrics metrics;
+  cl_assert(workout_service_get_current_workout_metrics(&metrics));
+  cl_assert_equal_i(metrics.hr_samples, 0);
+  cl_assert_equal_i(metrics.current_bpm, 0);
+
+  prv_put_wrist_reading(140, false, CONF_HIGH);
+  cl_assert(workout_service_get_current_workout_metrics(&metrics));
+  cl_assert_equal_i(metrics.current_bpm, 140);
+  cl_assert_equal_i(workout_service_get_wrist_hr().bpm, 140);
+
+  // Closing the app keeps it while the workout runs
+  workout_service_frontend_closed();
+  cl_assert(s_wrist_subscribed);
+  workout_service_frontend_opened();
+
+  prv_inc_time(2 * PBL_SEC_PER_MIN);
+  cl_assert(workout_service_stop_workout());
+  cl_assert(s_wrist_subscribed);
+  cl_assert_equal_i(s_wrist_expiration, 10 * PBL_SEC_PER_MIN);
+  cl_assert_equal_i(s_hrm_expiration, 10 * PBL_SEC_PER_MIN);
+
+  workout_service_frontend_closed();
+  cl_assert(!s_wrist_subscribed);
+}
+
+// ---------------------------------------------------------------------------------------
+// A workout stopped with no frontend open closes the subscription.
+void test_workout_service__wrist_hr_workout_without_frontend(void) {
+  cl_assert(workout_service_start_workout(ActivitySessionType_Walk));
+  cl_assert(s_wrist_subscribed);
+  prv_inc_time(2 * PBL_SEC_PER_MIN);
+  cl_assert(workout_service_stop_workout());
+  cl_assert(!s_wrist_subscribed);
+}
+
+// ---------------------------------------------------------------------------------------
+// A reading queued before the subscription closed is dropped.
+void test_workout_service__wrist_reading_after_close_dropped(void) {
+  workout_service_frontend_opened();
+  HRMSubscriberCallback cb = s_wrist_cb;
+  workout_service_frontend_closed();
+  cl_assert(!s_wrist_subscribed);
+
+  PebbleHRMEvent event = {
+    .event_type = HRMEvent_BPM,
+    .bpm = {.bpm = 90, .confidence = CONF_HIGH},
+  };
+  cb(&event, nullptr);
+  cl_assert_equal_i(workout_service_get_wrist_hr().state, WorkoutServiceWristHr_Off);
 }
