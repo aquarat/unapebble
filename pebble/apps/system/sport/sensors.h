@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine.h"
+#include "hr.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -45,6 +46,9 @@ typedef struct SportSensorsStatus {
   //! A heart rate strap: looked for, or connected, and its name.
   SportStrapStatus strap;
   const char *strap_name;
+  //! The wrist's sensor, read from the start, and its rate with SportWristStatus_Pulse.
+  SportWristStatus wrist;
+  uint8_t wrist_bpm;
 } SportSensorsStatus;
 
 //! Start the sensors, SportSensor bits.

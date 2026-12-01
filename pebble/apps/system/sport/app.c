@@ -294,34 +294,113 @@ static void prv_active_update_proc(Layer *layer, GContext *ctx) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Ready screen: wait for GPS, then start
 
-// The heart rate strap: connected, looked for, or how to pair one.
-static void prv_draw_strap_line(GContext *ctx, GRect band, const SportSensorsStatus *st) {
-#ifdef CONFIG_SERVICE_HR_STRAP
+// A heart, 13 by 11 pixels, from its top left corner.
+static void prv_draw_heart(GContext *ctx, GPoint at) {
+  GPoint points[] = {
+    {at.x, at.y + 4},
+    {at.x + 12, at.y + 4},
+    {at.x + 6, at.y + 10},
+  };
+  const GPathInfo info = {.num_points = PBL_ARRAY_SIZE(points), .points = points};
+  GPath path;
+
+  graphics_fill_circle(ctx, GPoint(at.x + 3, at.y + 3), 3);
+  graphics_fill_circle(ctx, GPoint(at.x + 9, at.y + 3), 3);
+  gpath_init(&path, &info);
+  gpath_draw_filled(ctx, &path);
+}
+
+// A line of the heart rate, a heart before the text, centred in the band.
+static void prv_draw_heart_line(GContext *ctx, GRect band, const char *text, GColor heart,
+                                GColor color) {
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  const int16_t heart_w = 13 + 4;
+  const GSize size = app_graphics_text_layout_get_content_size(
+      text, font, band, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
+  const int16_t w = PBL_MIN(band.size.w, heart_w + size.w);
+  const int16_t x = (int16_t)(band.origin.x + (band.size.w - w) / 2);
+
+  graphics_context_set_fill_color(ctx, heart);
+  prv_draw_heart(ctx, GPoint(x, band.origin.y + 4));
+  graphics_context_set_text_color(ctx, color);
+  graphics_draw_text(ctx, text, font, GRect(x + heart_w, band.origin.y, w - heart_w, band.size.h),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+}
+
+// The heart rate the activity would show, the strap's or the wrist's, or what the strap is doing;
+// under the wrist's, what the strap is doing (decision 261201-084824-01).
+static void prv_draw_hr_lines(GContext *ctx, GRect band, GRect note_band,
+                              const SportSensorsStatus *st) {
   char line[40];
   GColor color = GColorLightGray;
+  const GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  const GColor ok = PBL_IF_COLOR_ELSE(GColorGreen, GColorWhite);
 
   if (!(s_app->profile->sensors & SportSensor_Hr) || s_app->phase != SportPhase_Ready) {
     return;
   }
-  switch (st->strap) {
-    case SportStrapStatus_Connected:
-      if (s_app->fields.has_hr && s_app->fields.hr_source == SportHrSource_Strap) {
-        snprintf(line, sizeof(line), "%s  %u bpm", st->strap_name, s_app->fields.hr_bpm);
-      } else {
-        snprintf(line, sizeof(line), "%s: no contact", st->strap_name);
-      }
-      color = PBL_IF_COLOR_ELSE(GColorGreen, GColorWhite);
+
+#ifdef CONFIG_SERVICE_HR_STRAP
+  const bool strap_connected = st->strap == SportStrapStatus_Connected;
+  const bool strap_searching = st->strap == SportStrapStatus_Searching;
+#else
+  const bool strap_connected = false;
+  const bool strap_searching = false;
+#endif
+  const bool strap_counts = s_app->fields.has_hr && s_app->fields.hr_source == SportHrSource_Strap;
+  const SportReadyHr shown =
+      sport_hr_ready(strap_connected, strap_counts, strap_searching, st->wrist);
+
+  switch (shown) {
+    case SportReadyHr_Strap:
+      snprintf(line, sizeof(line), "%s  %u bpm", st->strap_name, s_app->fields.hr_bpm);
+      color = ok;
       break;
-    case SportStrapStatus_Searching:
+    case SportReadyHr_Wrist:
+      snprintf(line, sizeof(line), "%u bpm", st->wrist_bpm);
+      prv_draw_heart_line(ctx, band, line, PBL_IF_COLOR_ELSE(GColorRed, GColorWhite), ok);
+      break;
+    case SportReadyHr_WristNoPulse:
+      prv_draw_heart_line(ctx, band, "no pulse", GColorDarkGray, GColorLightGray);
+      break;
+    case SportReadyHr_StrapNoContact:
+      snprintf(line, sizeof(line), "%s: no contact", st->strap_name);
+      color = ok;
+      break;
+    case SportReadyHr_StrapSearching:
       snprintf(line, sizeof(line), "Looking for the HR strap");
       break;
-    default:
+    case SportReadyHr_StrapPair:
+#ifdef CONFIG_SERVICE_HR_STRAP
       snprintf(line, sizeof(line), "UP: pair a HR strap");
+#else
+      line[0] = '\0';
+#endif
       break;
   }
-  graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, line, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), band,
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  if (shown != SportReadyHr_Wrist && shown != SportReadyHr_WristNoPulse) {
+    graphics_context_set_text_color(ctx, color);
+    graphics_draw_text(ctx, line, font, band, GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, NULL);
+  }
+
+#ifdef CONFIG_SERVICE_HR_STRAP
+  switch (sport_hr_ready_strap_note(shown, strap_connected, strap_searching)) {
+    case SportReadyStrapNote_NoContact:
+      snprintf(line, sizeof(line), "%s: no contact", st->strap_name);
+      break;
+    case SportReadyStrapNote_Searching:
+      snprintf(line, sizeof(line), "Looking for the HR strap");
+      break;
+    case SportReadyStrapNote_Pair:
+      snprintf(line, sizeof(line), "UP: pair a HR strap");
+      break;
+    case SportReadyStrapNote_None:
+      return;
+  }
+  graphics_context_set_text_color(ctx, GColorLightGray);
+  graphics_draw_text(ctx, line, font, note_band, GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
 #endif
 }
 
@@ -354,11 +433,13 @@ static void prv_ready_update_proc(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, &bounds);
 
+  // With a heart rate, two lines for it under the name
+  const int16_t name_y = (s_app->profile->sensors & SportSensor_Hr) ? cy - 96 : cy - 80;
   graphics_context_set_text_color(ctx, prv_accent());
   graphics_draw_text(ctx, s_app->profile->name, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
-                     prv_band(safe, cy - 80, cy - 46), GTextOverflowModeFill, GTextAlignmentCenter,
-                     NULL);
-  prv_draw_strap_line(ctx, prv_band(safe, cy - 48, cy - 30), &st);
+                     prv_band(safe, name_y, name_y + 34), GTextOverflowModeFill,
+                     GTextAlignmentCenter, NULL);
+  prv_draw_hr_lines(ctx, prv_band(safe, cy - 65, cy - 48), prv_band(safe, cy - 48, cy - 31), &st);
 
   if (s_app->workout_busy && s_app->phase == SportPhase_Ready) {
     graphics_context_set_text_color(ctx, GColorWhite);

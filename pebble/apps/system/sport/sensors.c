@@ -53,6 +53,8 @@ typedef struct SportSensors {
   uint32_t rr_cursor;
   SportStrapStatus strap_status;
   char strap_name[24];
+  SportWristStatus wrist;
+  uint8_t wrist_bpm;
 } SportSensors;
 
 static SportSensors s_sensors;
@@ -228,9 +230,37 @@ static void prv_poll_baro(SportSample *sample) {
   sample->baro_alt_cm = alt_cm + s_sensors.baro_offset_cm;
 }
 
+// The wrist's sensor, which the workout service reads from the app's start (decision
+// 261201-084824-01): its own reading before the activity, for the ready screen.
+static void prv_poll_wrist(void) {
+  s_sensors.wrist = SportWristStatus_Off;
+  s_sensors.wrist_bpm = 0;
+  if (!(s_sensors.sensors & SportSensor_Hr)) {
+    return;
+  }
+
+  const WorkoutServiceWristHr hr = workout_service_get_wrist_hr();
+  switch (hr.state) {
+    case WorkoutServiceWristHr_Pulse:
+      s_sensors.wrist = SportWristStatus_Pulse;
+      s_sensors.wrist_bpm = hr.bpm;
+      break;
+    case WorkoutServiceWristHr_NoPulse:
+    case WorkoutServiceWristHr_OffWrist:
+      s_sensors.wrist = SportWristStatus_NoPulse;
+      break;
+    case WorkoutServiceWristHr_Off:
+      break;
+  }
+  if (!s_sensors.workout) {
+    s_sensors.hr.wrist_bpm = s_sensors.wrist_bpm;
+  }
+}
+
 static void prv_poll_workout(SportSample *sample) {
   WorkoutServiceMetrics metrics;
 
+  prv_poll_wrist();
   if (!s_sensors.workout || !workout_service_get_current_workout_metrics(&metrics)) {
     return;
   }
@@ -343,5 +373,7 @@ SportSensorsStatus sport_sensors_get_status(void) {
     .baro = s_sensors.baro,
     .strap = s_sensors.strap_status,
     .strap_name = s_sensors.strap_name,
+    .wrist = s_sensors.wrist,
+    .wrist_bpm = s_sensors.wrist_bpm,
   };
 }

@@ -116,3 +116,44 @@ void test_sport_hr__clamped_to_a_byte(void) {
   cl_assert_equal_i(s.hr_bpm, 255);
   cl_assert_equal_i(s.strap_hr, 255);
 }
+
+// The ready screen: the source the activity would show, then what the strap is doing.
+void test_sport_hr__ready_strap_counting_is_shown(void) {
+  cl_assert_equal_i(sport_hr_ready(true, true, false, SportWristStatus_Pulse), SportReadyHr_Strap);
+  cl_assert_equal_i(sport_hr_ready(true, true, false, SportWristStatus_Off), SportReadyHr_Strap);
+  cl_assert_equal_i(sport_hr_ready_strap_note(SportReadyHr_Strap, true, false),
+                    SportReadyStrapNote_None);
+}
+
+void test_sport_hr__ready_wrist_without_strap(void) {
+  cl_assert_equal_i(sport_hr_ready(false, false, false, SportWristStatus_Pulse),
+                    SportReadyHr_Wrist);
+  cl_assert_equal_i(sport_hr_ready_strap_note(SportReadyHr_Wrist, false, false),
+                    SportReadyStrapNote_Pair);
+
+  cl_assert_equal_i(sport_hr_ready(false, false, true, SportWristStatus_NoPulse),
+                    SportReadyHr_WristNoPulse);
+  cl_assert_equal_i(sport_hr_ready_strap_note(SportReadyHr_WristNoPulse, false, true),
+                    SportReadyStrapNote_Searching);
+}
+
+void test_sport_hr__ready_strap_without_contact(void) {
+  // The wrist's rate is the one the activity would show
+  cl_assert_equal_i(sport_hr_ready(true, false, false, SportWristStatus_Pulse), SportReadyHr_Wrist);
+  cl_assert_equal_i(sport_hr_ready_strap_note(SportReadyHr_Wrist, true, false),
+                    SportReadyStrapNote_NoContact);
+  // No pulse at the wrist either: the strap's state
+  cl_assert_equal_i(sport_hr_ready(true, false, false, SportWristStatus_NoPulse),
+                    SportReadyHr_StrapNoContact);
+  cl_assert_equal_i(sport_hr_ready_strap_note(SportReadyHr_StrapNoContact, true, false),
+                    SportReadyStrapNote_None);
+}
+
+void test_sport_hr__ready_no_wrist_sensor(void) {
+  cl_assert_equal_i(sport_hr_ready(false, false, true, SportWristStatus_Off),
+                    SportReadyHr_StrapSearching);
+  cl_assert_equal_i(sport_hr_ready(false, false, false, SportWristStatus_Off),
+                    SportReadyHr_StrapPair);
+  cl_assert_equal_i(sport_hr_ready_strap_note(SportReadyHr_StrapPair, false, false),
+                    SportReadyStrapNote_None);
+}

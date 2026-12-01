@@ -29,3 +29,31 @@ void sport_hr_select(const SportHrInput *in, SportSample *sample) {
   }
   sample->flags |= SportSampleFlag_Hr;
 }
+
+SportReadyHr sport_hr_ready(bool strap_connected, bool strap_counts, bool strap_searching,
+                            SportWristStatus wrist) {
+  if (strap_connected && strap_counts) {
+    return SportReadyHr_Strap;
+  }
+  if (wrist == SportWristStatus_Pulse) {
+    return SportReadyHr_Wrist;
+  }
+  if (strap_connected) {
+    return SportReadyHr_StrapNoContact;
+  }
+  if (wrist == SportWristStatus_NoPulse) {
+    return SportReadyHr_WristNoPulse;
+  }
+  return strap_searching ? SportReadyHr_StrapSearching : SportReadyHr_StrapPair;
+}
+
+SportReadyStrapNote sport_hr_ready_strap_note(SportReadyHr shown, bool strap_connected,
+                                              bool strap_searching) {
+  if (shown != SportReadyHr_Wrist && shown != SportReadyHr_WristNoPulse) {
+    return SportReadyStrapNote_None;
+  }
+  if (strap_connected) {
+    return SportReadyStrapNote_NoContact;
+  }
+  return strap_searching ? SportReadyStrapNote_Searching : SportReadyStrapNote_Pair;
+}
