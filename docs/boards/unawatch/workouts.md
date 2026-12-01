@@ -104,6 +104,22 @@ keeps them through firmware updates.
 With the GPS on, the watch draws about 12 to 13 mA (measured indoors, the GPS
 searching): some 15 hours of recording on a full charge.
 
+## Heart rate from the wrist
+
+The watch reads its own heart rate sensor from the moment **Run**, **Walk**
+or **Bike** opens until it closes, whether Health is on or not (decision
+261201-084824-01). The ready screen shows a heart and the rate, or
+**no pulse** while the sensor has none (worn loose, off the wrist, or still
+finding it, which takes some seconds); under it, in grey, what a strap is
+doing. During the workout the heart rate field says **WRIST** while the
+watch's own rate is shown. Heart rate monitoring has to be on in the watch's
+health settings, as it is by default; on a watch plugged in, the sensor stays
+off.
+
+```{thumbnail} images/workout-ready-wrist.webp
+:title: The ready screen with the wrist's sensor reading, no pulse (the watch lying on a desk).
+```
+
 ## A heart rate strap
 
 Any chest strap with the standard Bluetooth Heart Rate Service works (Polar,
@@ -123,7 +139,8 @@ connection at a time.
    ```
 
 3. From then on, the ready screen looks for the remembered straps as soon as
-   the sport opens and shows the strap and its rate when connected. A strap
+   the sport opens and shows the strap and its rate when connected, in place
+   of the wrist's. A strap
    that drops out, or is taken off, is looked for again until the workout
    ends.
 
