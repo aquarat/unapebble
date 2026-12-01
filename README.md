@@ -8,8 +8,10 @@
 > **Experimental.** On a watch so far: the display, the buttons, the eMMC
 > storage, the battery charger and fuel gauge, USB, the accelerometer,
 > magnetometer and barometer, GPS, and Bluetooth with an Android phone through
-> Gadgetbridge (pairing, time, notifications). Heart rate has no driver yet,
-> and GPS and step counting have not been tested outdoors. The firmware charges
+> Gadgetbridge (pairing, time, notifications). The wrist's heart rate sensor
+> has a driver of our own, with the heart rate and beat-to-beat intervals, and
+> chest straps connect over Bluetooth; heart rate, GPS and step counting have
+> been tried on the bench, not tested outdoors. The firmware charges
 > the battery (to 4.36 V, under the stock firmware's 4.40 V): run it at your own
 > risk.
 >

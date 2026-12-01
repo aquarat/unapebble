@@ -255,8 +255,9 @@ Connect, **Import Data**; on intervals.icu, **Import**.
 
 ## Not yet
 
-- The watch's own heart rate sensor has no driver yet: the strap is the only
-  heart rate until it does.
+- The wrist's heart rate has not been tested outdoors yet: how right it is
+  on a run, with the arm moving, is not known. A strap is the surer heart
+  rate until it is.
 - Cadence needs the watch's clock to be set, which it does from the GPS
   before a workout once the GPS has the time.
 - No list of past workouts on the watch itself; the computer lists them.

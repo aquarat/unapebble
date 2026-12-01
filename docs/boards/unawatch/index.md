@@ -25,8 +25,8 @@ GNSS receiver, with GPS workouts recorded on the watch and exported as FIT
 files on a USB drive the watch shows (Linux; not macOS yet). Bluetooth runs on the BlueNRG-2's own stack: an Android phone with
 Gadgetbridge pairs, sets the time and forwards notifications
 ({doc}`phone`, [](#unawatch-bluetooth)). The heart rate sensor has an open
-driver and open algorithms, run on the watch but not yet worn; see
-[](#unawatch-status). The first port, with its storage in the embedded flash,
+driver and open algorithms, run on the watch, its readings on a wrist not
+yet checked; see [](#unawatch-status). The first port, with its storage in the embedded flash,
 boots on a watch, and so does the firmware with the storage on the eMMC,
 started from the tether slot: it ran 11 minutes without a reset.
 
@@ -609,8 +609,8 @@ service sets it from the receiver's time whenever no workout runs (decision
 Until then (the watch here read 2010) there are no steps or cadence, and
 workouts are named by the wrong clock, while their FIT files take the GNSS's
 time once the receiver gives one. Heart rate comes from the wrist's sensor,
-through the HRM manager and the workout service, once it has a driver, and
-from a Bluetooth chest strap at the same time. The workout service subscribes
+through the HRM manager and the workout service, and from a Bluetooth chest
+strap at the same time. The workout service subscribes
 to the sensor itself while a workout runs or a sport app is open, so the
 wrist's rate reaches the workout with Health's tracking off and shows on the
 ready screen, and it then ignores the activity service's heart rate events,
@@ -823,7 +823,7 @@ setting (`CONFIG_DEV_USB`): {doc}`tether` too.
 | **Runs on a watch, from the tether slot: workouts** | Run recorded indoors on the receiver with the replayed route (`gnss replay`): start, laps, pause and resume, a restart in the middle (nothing lost but what an orderly restart writes anyway), resuming it from the app, saving; the receiver off after; the FIT file downloaded with `workouts.py` and decoded by fitdecode and fitparse. A Run started without a fix records, without positions; the watch lying still, it auto-paused after 4 s, as it should. The clock set from the receiver's time on a ready screen, from 2010 to the right UTC. Power while recording in [](#unawatch-power). Not yet outdoors: a real fix, the GNSS's time in a workout, distance and pace against a known course, steps and cadence while moving, an upload to Strava or Garmin Connect |
 | **Stand-ins, which nothing feeds** | Ambient light, microphone and die temperature are simulators |
 | **Runs on a watch, from the tether slot: the workouts' USB drive** | On Linux: the drive of FIT files, alone in a release build and beside the developer access in a debug one, its files identical to `workouts.py`'s, a workout saved while attached showing up, eject ({doc}`workouts`, decision 261128-142600-01). **macOS does not show it yet**: the Mac reads the device's descriptors and does not configure it; there, `workouts.py` over the developer access of a debug build gets the files. Windows not tried |
-| **Runs on a watch, from the tether slot: the heart rate sensor** | The PAH8316 found at boot (product `0x8311`) with its supplies off; on the desk, through the HRM manager with `hrm plugged allow`, its FIFO read once a second with no error, its supplies on only while sampling and off again after, and no heart rate reported with nothing on the sensor (see [](#unawatch-sensors)). The Run app and the Workout app turn it on and the workout service sets the run scene; after a workout it stayed on, as PebbleOS keeps it for 10 minutes to catch the recovery, and a subscription's expiry turns it off (tried with one of a minute). Heart rate on Health's and the workouts' screens not seen: the activity service, which carries it there, stops while the watch is plugged in. **Not yet worn**: whether the heart rate, the intervals and HRV are right, the pulse gate's threshold and the touch value on skin need the watch on a wrist |
+| **Runs on a watch, from the tether slot: the heart rate sensor** | The PAH8316 found at boot (product `0x8311`) with its supplies off; on the desk, through the HRM manager with `hrm plugged allow`, its FIFO read once a second with no error, its supplies on only while sampling and off again after, and no heart rate reported with nothing on the sensor (see [](#unawatch-sensors)). The Run app and the Workout app turn it on and the workout service sets the run scene; after a workout it stayed on, as PebbleOS keeps it for 10 minutes to catch the recovery, and a subscription's expiry turns it off (tried with one of a minute). The workout service reads it itself while a Sport app is open (decision 261201-084824-01): the ready screen said no pulse on the desk, and a recording started and stopped with the subscription. Health's heart rate not seen: the activity service, which carries it there, stops while the watch is plugged in. **Not yet checked on a wrist**: whether the heart rate, the intervals and HRV are right, the pulse gate's threshold and the touch value on skin need the watch on a wrist |
 | **Runs on a watch, from the tether slot: the field test app** | On the desk, plugged in, with `hrm plugged allow` and made-up strap readings: each of the eight tests' steps, logs, results and the PPG trace, the hand-over to Run and back, and the logs downloaded with `fieldtest.py` ({doc}`field-test`). **Not yet worn or outdoors**: it is the tool for those tests |
 | **Off** | No buzzer. No GNSS fix seen yet: the watch has only been indoors. SpO2 is an uncalibrated shell experiment only |
 | **Unknown** | Whether the haptics work: their rail and driver have not been checked on the watch. The panel is round, and the computed round mask fits it (see the photos) |
