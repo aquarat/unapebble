@@ -89,10 +89,14 @@ jobs:
         run: brew install $(grep -v '^#' requirements-brew.txt)
 
       # The SDK's ARM toolchain builds the app side of the SDK, which the
-      # interpreter of third-party apps is generated from.
+      # interpreter of third-party apps is generated from. The version in
+      # SDK_VERSION, not the latest release: 0.1.18 renamed the toolchain.
       - name: Install the PebbleOS SDK (macOS)
         if: matrix.host == 'macos'
-        run: curl -LsSf https://github.com/coredevices/PebbleOS-SDK/releases/latest/download/pebbleos-sdk-installer.sh | sh -s -- --defaults
+        run: |
+          v=$(cat SDK_VERSION)
+          curl -LsSf "https://github.com/coredevices/PebbleOS-SDK/releases/download/v$v/pebbleos-sdk-installer.sh" |
+            sh -s -- --defaults --version "$v"
 
       - name: Set up Python (macOS)
         if: matrix.host == 'macos'
