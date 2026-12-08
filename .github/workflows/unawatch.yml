@@ -73,6 +73,18 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
 
+      # The firmware reads its version with a plain "git describe", which only
+      # sees annotated tags: with a lightweight one it would call itself
+      # something else than its release (decision 261208-121700-01).
+      - name: Check the release tag
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+        run: |
+          described=$(git describe) || described=nothing
+          if [ "$described" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::git describe gives $described, not $GITHUB_REF_NAME: make the tag with git tag -a"
+            exit 1
+          fi
+
       # The SDK (220 MB from GitHub's own release storage) and the PyPI
       # packages download in seconds here, so they are not cached: the
       # Docker image and both CIs install them with this one script.
@@ -208,7 +220,7 @@ jobs:
           2. Connect USB and copy the \`.ota\` from the .zip to the root of the drive that appears.
           3. Eject the drive, unplug, and choose **Continue**. The bootloader installs the firmware and starts it; settings, apps and logs are kept.
 
-          To go back, install UNA's own \`.ota\` the same way. Experimental firmware: see [the board's documentation]($repo_url/blob/main/docs/boards/unawatch/index.md).
+          To go back, install UNA's own \`.ota\` the same way. Step by step, with what to do if something goes wrong: [the installation guide]($repo_url/blob/main/docs/boards/unawatch/install.md). Experimental firmware: see [the board's documentation]($repo_url/blob/main/docs/boards/unawatch/index.md).
 
           The \`${NAME}_debug\` artifact has what a release carries: the .ota with its ELF and HEX, and the tether stub.
           EOF
@@ -263,18 +275,21 @@ jobs:
               echo "deleted release $id"
             done
 
+          repo_url="$GITHUB_SERVER_URL/$repo"
+          docs="$repo_url/blob/main/docs/boards/unawatch"
+          ota="unapebble_unawatch_${VERSION}.ota"
+          [ -f "out/$ota" ]
+
           cat > notes.md <<EOF
+          **Download [$ota]($repo_url/releases/download/$TAG/$ota)**, the only file you need, and follow the **[installation guide]($docs/install.md)**.
+
+          In short: turn the watch off, then hold the power button for 4 s as it turns on to reach the bootloader menu. Connect USB, copy the file to the root of the drive that appears, eject it, unplug, and choose Continue. Settings, apps and logs are kept from one install to the next. To go back, install UNA's own .ota the same way.
+
+          Experimental: this firmware runs on the UNA Watch, but not everything in it has been tested there; see [the status]($docs/index.md#status).
+
+          The other files are for developers: the ELF and HEX of the firmware, and the [tethered stub]($docs/tether.md), a USB debug monitor. \`unapebble_tether_*.ota\` is that stub, **not PebbleOS**.
+
           Built from ${GITHUB_SHA} (${VERSION}).
-
-          To install: turn the watch off, then hold the power button for 4 s as it turns on to reach the bootloader menu.
-          Connect USB, copy the unapebble_unawatch_*.ota file, the only one needed, to the root of the drive that appears, eject it, unplug, and choose Continue.
-          The bootloader installs it, the system resources included, deletes it from the drive and starts the firmware.
-          Settings, apps and logs are kept from one install to the next.
-          To go back, install UNA's own .ota the same way.
-
-          unapebble_tether_*.ota is the tethered stub, a USB debug monitor installed the same way; the _host.tar.gz has tether.py and bridge.py to drive it. See docs/boards/unawatch/tether.md.
-
-          Experimental: this firmware runs on the UNA Watch, but not everything in it has been tested there; see the status in docs/boards/unawatch/index.md.
 
           This repository is a read-only mirror of the development repository, which publishes the same build.
           EOF

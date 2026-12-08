@@ -45,6 +45,18 @@ jobs:
           git submodule update --init --depth 1 --jobs 4
           echo "VERSION=$(git describe --tags --match 'v[0-9]*' --always)" >> "$GITHUB_ENV"
 
+      # The firmware reads its version with a plain "git describe", which only
+      # sees annotated tags (decision 261208-121700-01).
+      - name: Check the release tag
+        working-directory: src
+        run: |
+          [ "$GITHUB_REF_TYPE" = tag ] || exit 0
+          described=$(git describe) || described=nothing
+          if [ "$described" != "$GITHUB_REF_NAME" ]; then
+            echo "git describe gives $described, not $GITHUB_REF_NAME: make the tag with git tag -a"
+            exit 1
+          fi
+
       - name: Install the build environment
         working-directory: src
         run: |
@@ -114,6 +126,7 @@ jobs:
             "The bootloader installs it, the system resources included, deletes it from the drive and starts the firmware." \
             "Settings, apps and logs are kept from one install to the next." \
             "To go back, install UNA's own .ota the same way." \
+            "Step by step: docs/boards/unawatch/install.md." \
             "" \
             "unapebble_tether_*.ota is the tethered stub, a USB debug monitor installed the same way; the _host.tar.gz has tether.py and bridge.py to drive it. See docs/boards/unawatch/tether.md." \
             "" \
