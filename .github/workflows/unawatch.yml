@@ -285,7 +285,11 @@ jobs:
 
           In short: turn the watch off, then hold the power button for 4 s as it turns on to reach the bootloader menu. Connect USB, copy the file to the root of the drive that appears, eject it, unplug, and choose Continue. Settings, apps and logs are kept from one install to the next. To go back, install UNA's own .ota the same way.
 
-          Experimental: this firmware runs on the UNA Watch, but not everything in it has been tested there; see [the status]($docs/index.md#status).
+          **Before you install:**
+
+          - **Experimental:** this firmware runs on the UNA Watch, but not everything in it has been tested there; see [the status]($docs/index.md#status).
+          - **Written by AI:** the UNA Watch port was written almost entirely by AI coding agents, directed by the maintainer.
+          - **No warranty:** it is provided "as is", without warranty of any kind, and you install it at your own risk; see the [licence]($repo_url/blob/main/LICENSE).
 
           The other files are for developers: the ELF and HEX of the firmware, and the [tethered stub]($docs/tether.md), a USB debug monitor. \`unapebble_tether_*.ota\` is that stub, **not PebbleOS**.
 

@@ -5,6 +5,16 @@
 > smartwatch. It is not affiliated with or endorsed by Core Devices LLC or UNA
 > Watch Ltd; see [NOTICE](NOTICE).
 >
+> **Written by AI.** The UNA Watch port, its code and its documentation, was
+> written almost entirely by AI coding agents (large language models), directed
+> by the maintainer. PebbleOS itself, which it builds on, is the work of its
+> own authors.
+>
+> **No warranty.** This software is provided "as is", without warranty of any
+> kind: nobody promises that it works, or that it won't damage your watch, its
+> battery or your data. You use it at your own risk; see sections 7 and 8 of
+> the [LICENSE](LICENSE).
+>
 > **Experimental.** On a watch so far: the display, the buttons, the eMMC
 > storage, the battery charger and fuel gauge, USB, the accelerometer,
 > magnetometer and barometer, GPS, and Bluetooth with an Android phone through

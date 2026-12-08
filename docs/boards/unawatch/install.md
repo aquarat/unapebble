@@ -7,9 +7,18 @@ the watch over USB. It takes about ten minutes.
 ## Before you start
 
 **This is experimental, unofficial firmware.** It is not made or supported by
-UNA Watch Ltd or Core Devices, and you install it at your own risk. Please
-know this first:
+UNA Watch Ltd or Core Devices. Please know this first:
 
+- **It was written by AI.** The part that makes PebbleOS run on the UNA Watch,
+  and this documentation, were written almost entirely by AI coding agents,
+  directed by the maintainer. Expect mistakes.
+- **There is no warranty.** The firmware is provided "as is". Nobody promises
+  that it works, or that it won't damage your watch, its battery or your data,
+  and you install it at your own risk. The
+  [licence](https://github.com/aquarat/unapebble/blob/main/LICENSE) has the
+  full terms (sections 7 and 8).
+- **Not a medical or safety device.** Don't rely on its heart rate, location,
+  alarms or notifications for anything important.
 - **What replaces what.** PebbleOS replaces UNA's firmware, so UNA's apps and
   the UNA phone app don't work with the watch until you put UNA's firmware
   back.

@@ -130,7 +130,9 @@ jobs:
             "" \
             "unapebble_tether_*.ota is the tethered stub, a USB debug monitor installed the same way; the _host.tar.gz has tether.py and bridge.py to drive it. See docs/boards/unawatch/tether.md." \
             "" \
-            "Experimental: this firmware runs on the UNA Watch, but not everything in it has been tested there; see the status in docs/boards/unawatch/index.md.")
+            "Experimental: this firmware runs on the UNA Watch, but not everything in it has been tested there; see the status in docs/boards/unawatch/index.md." \
+            "The UNA Watch port was written almost entirely by AI coding agents, directed by the maintainer." \
+            "No warranty: it is provided as is, and you install it at your own risk; see LICENSE.")
           id=$(jq -n --arg tag "$tag" --arg sha "$GITHUB_SHA" --arg name "$title" \
                   --arg body "$body" --argjson pre "$prerelease" \
                   '{tag_name: $tag, target_commitish: $sha, name: $name, body: $body, prerelease: $pre}' |
