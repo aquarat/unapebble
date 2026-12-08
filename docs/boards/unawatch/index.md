@@ -750,11 +750,27 @@ the mirror overwrites anything pushed or merged there (decision
   (decision 261130-171725-01). Upstream's builds of its own boards and its
   unit tests run there too (decision 261127-144548-01).
 
+To make a release, tag a commit of main in the Forgejo repository and push the
+tag; both CIs build it and publish the release, GitHub's once the mirror has
+pushed the tag there:
+
+```shell
+git tag -a v4.47.0-una.1 -m "UNA Watch firmware v4.47.0-una.1"
+git push origin v4.47.0-una.1
+```
+
+The name is the upstream version the port is based on, then `-una.` and a
+number that counts up (decision 261208-121700-01). The tag must be annotated
+(`-a`): the firmware takes its version from annotated tags only, and the
+workflows refuse another. Push it on its own, not along with upstream's tags:
+GitHub starts no workflow when more than three tags arrive at once.
+
 ### Getting a build
 
 - **The latest main:** the `.ota` of the
   [`unawatch-latest` release](https://github.com/aquarat/unapebble/releases/tag/unawatch-latest).
-- **A tagged version:** its release.
+- **A tagged version:** its
+  [release](https://github.com/aquarat/unapebble/releases).
 - **Any commit, of any branch or pull request:** each run of
   [UNA Watch firmware](https://github.com/aquarat/unapebble/actions/workflows/unawatch.yml)
   keeps an artifact `unapebble_unawatch_<version>`, a `.zip` with the
@@ -773,7 +789,7 @@ the mirror overwrites anything pushed or merged there (decision
 
 ## Installing
 
-Get an `.ota` (see "Getting a build" above, or build one), then:
+{doc}`install` is the step-by-step guide for users. In short: get an `.ota` (see "Getting a build" above, or build one), then:
 
 1. Turn the watch off, then hold the power button (top right) for 4 s as it
    turns on: the bootloader menu appears.
@@ -1017,6 +1033,7 @@ covers, and add a record for each new decision.
 ```{toctree}
 :hidden:
 
+install.md
 phone.md
 hardware.md
 tether.md

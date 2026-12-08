@@ -15,6 +15,10 @@
 > the battery (to 4.36 V, under the stock firmware's 4.40 V): run it at your own
 > risk.
 >
+> **➡️ [Install it on your watch](docs/boards/unawatch/install.md):** a
+> step-by-step guide, with no programming needed, and how to go back to UNA's
+> firmware.
+>
 > - **GPS workouts:** Run, Walk and Bike record with the watch's own GPS, no
 >   phone needed, and export as FIT files for Strava or Garmin Connect: see
 >   [`workouts.md`](docs/boards/unawatch/workouts.md).
@@ -26,7 +30,7 @@
 > - **Install and recover:** the watch's own bootloader installs a `.ota` file
 >   from its USB drive (hold the power button for 4 s as the watch turns on), and
 >   puts the stock firmware back the same way. Nothing in this repository replaces
->   the bootloader.
+>   the bootloader. [`install.md`](docs/boards/unawatch/install.md) has the steps.
 > - **The update key** in `tools/una/SecurityKeys.pem` is the one every UNA Watch
 >   uses, published by UNA Watch Ltd. It is not a secret.
 > - **Build:** in Docker, see [`docker/README.md`](docker/README.md).
