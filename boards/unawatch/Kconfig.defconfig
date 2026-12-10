@@ -31,6 +31,12 @@ endif
 config FLASH_STM32U5
     default n if !BOARD_UNAWATCH_LAB
 
+# UNA's bootloader does not show PebbleOS's splash: the firmware draws it, and on it the first
+# boot's format of the file system, which takes tens of seconds. Not in the experiments firmware,
+# which starts as the first port did.
+config SERVICE_BOOT_SPLASH_DRAW
+    default y if !BOARD_UNAWATCH_LAB
+
 # The battery: the PCA9420's charger and the MAX17262 fuel gauge, which gives
 # the state of charge and the temperature charging depends on. Not in the
 # experiments firmware, which starts as the first port did.
