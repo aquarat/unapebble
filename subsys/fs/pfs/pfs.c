@@ -17,6 +17,7 @@
 #include <pbl/boot_trace/boot_trace.h>
 #include <pbl/crc/crc.h>
 #include <pbl/drivers/flash.h>
+#include <pbl/fs/pfs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/delay.h>
@@ -1998,11 +1999,16 @@ int pfs_init(bool run_filesystem_check) {
 
   if (run_filesystem_check) {
     PBL_BOOT_TRACE(PBL_BT_PFS, PBL_BT_PFS_CHECK);
+#ifdef CONFIG_FS_PFS_FORMAT_AT_BOOT
+    PBL_LOG_WRN("Formatting PFS at every boot (CONFIG_FS_PFS_FORMAT_AT_BOOT)");
+    pfs_format(true /* write erase headers */);
+#else
     if (!pfs_active()) {
       // either we have downgraded or there is no data on the flash
       PBL_LOG_INFO("PFS not active ... formatting");
       pfs_format(true /* write erase headers */);
     }
+#endif
   }
 
   // we need to run this before reserving a new GC region so that we don't
@@ -2040,6 +2046,20 @@ int pfs_init(bool run_filesystem_check) {
   return 0;
 }
 
+PBL_WEAK void pbl_fs_pfs_format_progress(uint32_t done, uint32_t total) {
+}
+
+// A format goes in steps, each feeding every task watchdog channel: a large file system takes
+// tens of seconds, which threads waiting for the PFS lock would otherwise spend unfed.
+#define FORMAT_ERASE_STEP  SECTOR_SIZE_BYTES
+#define FORMAT_HEADER_STEP 64U
+
+static void prv_format_step(uint32_t *done, uint32_t total) {
+  pbl_task_wdt_feed_all();
+  *done += 1U;
+  pbl_fs_pfs_format_progress(*done, total);
+}
+
 void pfs_format(bool write_erase_headers) {
   PBL_LOG_INFO("FS-Format Start");
   pbl_mutex_lock(&s_pfs_mutex, PBL_FOREVER);
@@ -2048,14 +2068,30 @@ void pfs_format(bool write_erase_headers) {
     mark_fd_free(i);
   }
 
+  const uint32_t erase_steps = PBL_DIV_ROUND_UP(PART_FILESYSTEM_SIZE, FORMAT_ERASE_STEP);
+  const uint32_t header_steps =
+      write_erase_headers ? PBL_DIV_ROUND_UP(s_pfs_page_count, FORMAT_HEADER_STEP) : 0U;
+  const uint32_t total = erase_steps + header_steps;
+  uint32_t done = 0U;
+
+  pbl_fs_pfs_format_progress(0U, total);
+
   // clear out all pages
   PBL_BOOT_TRACE(PBL_BT_PFS, PBL_BT_PFS_FORMAT);
-  pbl_flash_partition_erase(PART_FILESYSTEM, 0U, PART_FILESYSTEM_SIZE);
+  for (uint32_t offs = 0U; offs < PART_FILESYSTEM_SIZE; offs += FORMAT_ERASE_STEP) {
+    pbl_flash_partition_erase(PART_FILESYSTEM, offs,
+                              PBL_MIN(FORMAT_ERASE_STEP, PART_FILESYSTEM_SIZE - offs));
+    prv_format_step(&done, total);
+  }
   prv_invalidate_page_flags_cache_all();
 
   if (write_erase_headers) {
     PBL_BOOT_TRACE(PBL_BT_PFS, PBL_BT_PFS_FORMAT_HEADERS);
-    prv_write_erased_header_on_page_range(0, s_pfs_page_count, 1);
+    for (uint32_t pg = 0U; pg < s_pfs_page_count; pg += FORMAT_HEADER_STEP) {
+      const uint32_t end = PBL_MIN(pg + FORMAT_HEADER_STEP, s_pfs_page_count);
+      prv_write_erased_header_on_page_range((uint16_t)pg, (uint16_t)end, 1);
+      prv_format_step(&done, total);
+    }
   }
   PBL_BOOT_TRACE(PBL_BT_PFS, PBL_BT_PFS_FORMAT_DONE);
 

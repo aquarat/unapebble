@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include <pbl/fs/fs.h>
 
@@ -47,5 +48,17 @@ extern const struct pbl_fs_ops pbl_fs_pfs_ops;
  * @return Optimal size in bytes, or negative errno if @p path is not on a PFS mount.
  */
 int pbl_fs_pfs_optimal_size(const char *path, size_t min_size);
+
+/**
+ * @brief Follow a format of the file system, which on a large one takes tens of seconds.
+ *
+ * Called with 0 when a format starts, then after each of its steps, with @p total after the
+ * last. The default does nothing; the firmware overrides it to show the user. Runs in the
+ * formatting thread with the file system locked: it must not use the file system.
+ *
+ * @param done Steps done.
+ * @param total Steps in all.
+ */
+void pbl_fs_pfs_format_progress(uint32_t done, uint32_t total);
 
 /** @} */
