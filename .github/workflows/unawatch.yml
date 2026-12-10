@@ -6,8 +6,9 @@
 # GitHub is a push mirror of the Forgejo repository (git push --mirror), which
 # deletes any ref made here, so releases only use tags that come from Forgejo:
 # "unawatch-latest", which Forgejo's own release job moves to each main build,
-# and v* tags. The rolling release is published when the mirror moves
-# unawatch-latest, on the commit it points at (decision 261127-144548-02).
+# v* tags, and test-* tags for pre-releases with test images. The rolling
+# release is published when the mirror moves unawatch-latest, on the commit it
+# points at (decision 261127-144548-02).
 #
 # Every pushed branch and every pull request builds too, and keeps the
 # firmware as a workflow artifact for 90 days, linked from the run's summary
@@ -18,7 +19,7 @@ name: UNA Watch firmware
 on:
   push:
     branches: ['**']
-    tags: ['v*', 'unawatch-latest']
+    tags: ['v*', 'test-*', 'unawatch-latest']
   pull_request:
   workflow_dispatch:
 
@@ -123,6 +124,13 @@ jobs:
         run: |
           make -C tools/una/tether OUT="$PWD/build-tether" VERSION="$VERSION" all test
 
+      # A test-* tag's pre-release also carries the test images: traced,
+      # first-boot and Lab (docs/boards/unawatch/index.md, "Test builds").
+      - name: Build the test images
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'test-')
+        run: |
+          tools/una/test_images.sh test-out "$VERSION"
+
       - name: Package
         id: package
         run: |
@@ -144,6 +152,9 @@ jobs:
           tar -czf "out/${t}_host.tar.gz" --transform "s,^,$t/," \
             -C tools/una/tether tether.py bridge.py experiments stub/tether_api.h stub/tether_proto.h \
             -C "$PWD/build-tether" experiments
+          if [ -d test-out ]; then
+            cp test-out/* out/
+          fi
           (cd out && sha256sum -- * > SHA256SUMS)
           ls -l out
           # What a user installs: the .ota alone, with its checksum.
@@ -231,7 +242,8 @@ jobs:
     if: >-
       github.ref_type == 'tag' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      (github.ref_name == 'unawatch-latest' || startsWith(github.ref_name, 'v'))
+      (github.ref_name == 'unawatch-latest' || startsWith(github.ref_name, 'v') ||
+       startsWith(github.ref_name, 'test-'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -262,6 +274,8 @@ jobs:
 
           if [ "$TAG" = unawatch-latest ]; then
             title="UNA Watch firmware (latest main)" flags=(--prerelease --latest=false)
+          elif [[ $TAG == test-* ]]; then
+            title="UNA Watch test build $TAG" flags=(--prerelease --latest=false)
           else
             title="UNA Watch firmware $TAG" flags=()
           fi
@@ -280,6 +294,23 @@ jobs:
           ota="unapebble_unawatch_${VERSION}.ota"
           [ -f "out/$ota" ]
 
+          if [[ $TAG == test-* ]]; then
+            cat > notes.md <<EOF
+          **A test build, not a release.** It is for testing a change or a problem, and may not work: to install PebbleOS, use [the latest release]($repo_url/releases/latest) and the [installation guide]($docs/install.md).
+
+          Each \`.ota\` installs like a release, through the bootloader menu, one at a time:
+
+          - \`unapebble_unawatch_*.ota\`: the firmware as a release would build it.
+          - \`unapebble_traced_*.ota\`: the same, recording each step of its boot and its first crash, which the Lab shows.
+          - \`unapebble_firstboot_*.ota\` (when present): the traced build, **erasing all its data at every start**, to test a watch's first start. Install another build after it.
+          - \`unapebble_lab_*.ota\`: the experiments firmware, which opens on the last boot's record. It has no charger driver: don't leave it charging.
+          - \`unapebble_tether_*.ota\`: the [tethered stub]($docs/tether.md), a USB debug monitor, **not PebbleOS**.
+
+          What to test and how: [test builds]($repo_url/blob/$GITHUB_SHA/docs/boards/unawatch/index.md#test-builds). Experimental, written by AI, and without warranty, like the releases; see the [licence]($repo_url/blob/main/LICENSE).
+
+          Built from ${GITHUB_SHA} (${VERSION}).
+          EOF
+          else
           cat > notes.md <<EOF
           **Download [$ota]($repo_url/releases/download/$TAG/$ota)**, the only file you need, and follow the **[installation guide]($docs/install.md)**.
 
@@ -297,6 +328,7 @@ jobs:
 
           This repository is a read-only mirror of the development repository, which publishes the same build.
           EOF
+          fi
 
           gh release create "$TAG" out/* --repo "$repo" --verify-tag \
             --title "$title" --notes-file notes.md "${flags[@]}"

@@ -2,14 +2,15 @@
 #
 # Builds the firmware for the UNA Watch and publishes the installable .ota,
 # which carries the system resources, on the repository's releases page: "unawatch-latest" follows main, and a pushed v* tag gets a
-# release of its own.
+# release of its own. A pushed test-* tag gets a pre-release with the test images too
+# (docs/boards/unawatch/index.md, "Test builds").
 
 name: UNA Watch firmware
 
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*', 'test-*']
   workflow_dispatch:
 
 jobs:
@@ -50,7 +51,7 @@ jobs:
       - name: Check the release tag
         working-directory: src
         run: |
-          [ "$GITHUB_REF_TYPE" = tag ] || exit 0
+          case "$GITHUB_REF_TYPE/$GITHUB_REF_NAME" in tag/v*) ;; *) exit 0 ;; esac
           described=$(git describe) || described=nothing
           if [ "$described" != "$GITHUB_REF_NAME" ]; then
             echo "git describe gives $described, not $GITHUB_REF_NAME: make the tag with git tag -a"
@@ -77,6 +78,12 @@ jobs:
         working-directory: src
         run: |
           make -C tools/una/tether OUT="$PWD/build-tether" VERSION="$VERSION" all test
+
+      - name: Build the test images
+        if: startsWith(github.ref, 'refs/tags/test-')
+        working-directory: src
+        run: |
+          tools/una/test_images.sh ../out "$VERSION"
 
       - name: Package
         working-directory: src
@@ -109,7 +116,9 @@ jobs:
           api="$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY"
           call() { curl -fsS -H "Authorization: token $TOKEN" "$@"; }
 
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#test-}" != "$GITHUB_REF_NAME" ]; then
+            tag=$GITHUB_REF_NAME prerelease=true title="UNA Watch test build $GITHUB_REF_NAME"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
             tag=$GITHUB_REF_NAME prerelease=false title="UNA Watch firmware $GITHUB_REF_NAME"
           else
             tag=unawatch-latest prerelease=true title="UNA Watch firmware (latest main)"
@@ -133,6 +142,22 @@ jobs:
             "Experimental: this firmware runs on the UNA Watch, but not everything in it has been tested there; see the status in docs/boards/unawatch/index.md." \
             "The UNA Watch port was written almost entirely by AI coding agents, directed by the maintainer." \
             "No warranty: it is provided as is, and you install it at your own risk; see LICENSE.")
+          if [ "$prerelease" = true ] && [ "$tag" != unawatch-latest ]; then
+            body=$(printf '%s\n' \
+              "A test build, not a release: for testing a change or a problem, and it may not work. To install PebbleOS, use the latest release." \
+              "" \
+              "Each .ota installs like a release, through the bootloader menu, one at a time:" \
+              "- unapebble_unawatch_*.ota: the firmware as a release would build it." \
+              "- unapebble_traced_*.ota: the same, recording each step of its boot and its first crash, which the Lab shows." \
+              "- unapebble_firstboot_*.ota (when present): the traced build, ERASING ALL ITS DATA AT EVERY START, to test a watch's first start. Install another build after it." \
+              "- unapebble_lab_*.ota: the experiments firmware, which opens on the last boot's record. No charger driver: don't leave it charging." \
+              "- unapebble_tether_*.ota: the tethered stub, a USB debug monitor, not PebbleOS." \
+              "" \
+              "What to test and how: docs/boards/unawatch/index.md, Test builds, at this commit." \
+              "Experimental, written by AI, and without warranty, like the releases; see LICENSE." \
+              "" \
+              "Built from ${GITHUB_SHA} (${VERSION}).")
+          fi
           id=$(jq -n --arg tag "$tag" --arg sha "$GITHUB_SHA" --arg name "$title" \
                   --arg body "$body" --argjson pre "$prerelease" \
                   '{tag_name: $tag, target_commitish: $sha, name: $name, body: $body, prerelease: $pre}' |
