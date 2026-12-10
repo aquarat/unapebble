@@ -5,13 +5,15 @@
 #include <pbl/kernel/thread.h>
 #include <pbl/services/boot_splash.h>
 
-#if defined(CONFIG_PBLBOOT) || defined(CONFIG_QEMU) || defined(CONFIG_SOC_POSIX)
+#ifdef CONFIG_SERVICE_BOOT_SPLASH_DRAW
 
 #include "splash.xbm"
+#include "splash_text.h"
 
 #include <string.h>
 
 #include <pbl/drivers/display.h>
+#include <pbl/fs/pfs.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/util/math.h>
 
@@ -35,12 +37,22 @@ static const uint8_t s_argb2222[] = {
 #define PROGRESS_FRAME_DELAY_MS  100
 #define PROGRESS_TOTAL_FRAMES    20
 
+// While the file system is formatted: the logo raised, a title above it, a note below the bar
+#define SETUP_LOGO_RAISE  16
+#define SETUP_TITLE_GAP   18
+#define SETUP_BAR_GAP     14
+#define SETUP_NOTE_GAP    16
+#define NORMAL_BAR_OFFSET 20
+
 // Boot splash state
 static struct pbl_thread s_boot_splash_thread;
 PBL_THREAD_STACK_DEFINE(s_boot_splash_stack, CONFIG_SERVICE_BOOT_SPLASH_THREAD_STACK_SIZE);
 static struct pbl_thread *s_boot_splash_task;
 static volatile bool s_boot_splash_running;
 static struct pbl_display_buffer s_boot_splash_fb;
+// A format's progress, in its steps: set while total is not 0 and done is less
+static volatile uint32_t s_format_done;
+static volatile uint32_t s_format_total;
 
 static uint32_t prv_pitch(void) {
   const struct pbl_display_props *props = pbl_display_get_props(DISPLAY);
@@ -98,19 +110,29 @@ static void prv_draw_filled_rect(const struct pbl_display_buffer *fb, int16_t x0
   }
 }
 
-// Draw the logo, centered
-static void prv_draw_logo(const struct pbl_display_buffer *fb) {
+// Draw a 1-bit bitmap, rows padded to bytes, centered across the display, its top at y0
+static void prv_draw_bits(const struct pbl_display_buffer *fb, const unsigned char *bits,
+                          uint16_t width, uint16_t height, int16_t y0) {
   const struct pbl_display_props *props = pbl_display_get_props(DISPLAY);
-  int16_t logo_x0 = (props->width - splash_width) / 2;
-  int16_t logo_y0 = (props->height - splash_height) / 2;
+  const uint16_t pitch = (width + 7U) / 8U;
+  int16_t x0 = (props->width - width) / 2;
 
-  for (uint16_t y = 0U; y < splash_height; y++) {
-    for (uint16_t x = 0U; x < splash_width; x++) {
-      if (splash_bits[y * (splash_width / 8) + x / 8] & (0x1U << (x & 7))) {
-        prv_set_pixel(fb, x + logo_x0, y + logo_y0, SPLASH_COLOR_BLACK);
+  for (uint16_t y = 0U; y < height; y++) {
+    for (uint16_t x = 0U; x < width; x++) {
+      if (bits[y * pitch + x / 8] & (0x1U << (x & 7))) {
+        prv_set_pixel(fb, x + x0, y + y0, SPLASH_COLOR_BLACK);
       }
     }
   }
+}
+
+// Draw the logo, centered across the display, its top at y0
+static void prv_draw_logo(const struct pbl_display_buffer *fb, int16_t y0) {
+  prv_draw_bits(fb, splash_bits, splash_width, splash_height, y0);
+}
+
+static int16_t prv_logo_y0(void) {
+  return (pbl_display_get_props(DISPLAY)->height - splash_height) / 2;
 }
 
 // Draw progress bar with animated indicator
@@ -142,6 +164,33 @@ static void prv_draw_progress_bar(const struct pbl_display_buffer *fb, int16_t c
                        PROGRESS_BAR_HEIGHT, SPLASH_COLOR_BLACK);
 }
 
+// Draw the progress bar filled to done out of total
+static void prv_draw_progress_fill(const struct pbl_display_buffer *fb, int16_t center_x,
+                                   int16_t center_y, uint32_t done, uint32_t total) {
+  int16_t bar_x0 = center_x - PROGRESS_BAR_WIDTH / 2;
+  int16_t bar_y0 = center_y - PROGRESS_BAR_HEIGHT / 2;
+  int16_t fill = (int16_t)((PBL_MIN(done, total) * PROGRESS_BAR_WIDTH) / total);
+
+  prv_draw_filled_rect(fb, bar_x0, bar_y0, PROGRESS_BAR_WIDTH, PROGRESS_BAR_HEIGHT,
+                       SPLASH_COLOR_LGRAY);
+  prv_draw_filled_rect(fb, bar_x0, bar_y0, fill, PROGRESS_BAR_HEIGHT, SPLASH_COLOR_BLACK);
+}
+
+// The format's screen: what is happening, how far it is and to leave the watch alone
+static void prv_draw_setup(const struct pbl_display_buffer *fb, uint32_t done, uint32_t total) {
+  const struct pbl_display_props *props = pbl_display_get_props(DISPLAY);
+  int16_t logo_y0 = prv_logo_y0() - SETUP_LOGO_RAISE;
+  int16_t bar_cy = logo_y0 + splash_height + SETUP_BAR_GAP + PROGRESS_BAR_HEIGHT / 2;
+
+  prv_draw_bits(fb, splash_storage_title_bits, splash_storage_title_width,
+                splash_storage_title_height,
+                logo_y0 - SETUP_TITLE_GAP - splash_storage_title_height);
+  prv_draw_logo(fb, logo_y0);
+  prv_draw_progress_fill(fb, props->width / 2, bar_cy, done, total);
+  prv_draw_bits(fb, splash_storage_note_bits, splash_storage_note_width, splash_storage_note_height,
+                bar_cy + PROGRESS_BAR_HEIGHT / 2 + SETUP_NOTE_GAP);
+}
+
 static void prv_show(const struct pbl_display_buffer *fb) {
   const struct pbl_display_props *props = pbl_display_get_props(DISPLAY);
 
@@ -156,13 +205,20 @@ static void prv_boot_splash_task(void *param) {
 
   // Progress bar below the centered logo
   int16_t progress_cx = props->width / 2;
-  int16_t progress_cy = (props->height - splash_height) / 2 + splash_height + 20;
+  int16_t progress_cy = prv_logo_y0() + splash_height + NORMAL_BAR_OFFSET;
 
   // Animation loop - runs until s_boot_splash_running is cleared
   while (s_boot_splash_running) {
+    const uint32_t total = s_format_total;
+    const uint32_t done = s_format_done;
+
     prv_clear(fb);
-    prv_draw_logo(fb);
-    prv_draw_progress_bar(fb, progress_cx, progress_cy, frame);
+    if (total != 0U && done < total) {
+      prv_draw_setup(fb, done, total);
+    } else {
+      prv_draw_logo(fb, prv_logo_y0());
+      prv_draw_progress_bar(fb, progress_cx, progress_cy, frame);
+    }
     prv_show(fb);
 
     frame++;
@@ -224,12 +280,19 @@ void boot_splash_stop(void) {
     };
     if (fb.data != nullptr) {
       prv_clear(&fb);
-      prv_draw_logo(&fb);
+      prv_draw_logo(&fb, prv_logo_y0());
       prv_show(&fb);
       pbl_free(fb.data);
     }
   }
 }
+
+#ifdef CONFIG_FS_PFS
+void pbl_fs_pfs_format_progress(uint32_t done, uint32_t total) {
+  s_format_done = done;
+  s_format_total = total;
+}
+#endif
 
 #else // Everything else
 

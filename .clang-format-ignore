@@ -9,3 +9,4 @@ tools/clar/*
 tests/fixtures/**
 third_party/nimble/port/include/syscfg/syscfg.h
 tests/vendor/duma/*
+pebble/services/boot_splash/splash_text.h

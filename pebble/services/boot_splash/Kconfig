@@ -8,6 +8,15 @@ config SERVICE_BOOT_SPLASH
 
 if SERVICE_BOOT_SPLASH
 
+config SERVICE_BOOT_SPLASH_DRAW
+    bool "The firmware draws the boot splash"
+    default y if PBLBOOT || QEMU || SOC_POSIX
+    help
+      Draw the logo with an animated progress bar from the firmware's own
+      thread while it boots, and, while the file system is formatted, what
+      is happening and its progress. Off where the bootloader shows the
+      splash.
+
 config SERVICE_BOOT_SPLASH_THREAD_STACK_SIZE
     int "Boot splash thread stack size in bytes"
     default 2048
