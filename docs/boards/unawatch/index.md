@@ -765,6 +765,43 @@ number that counts up (decision 261208-121700-01). The tag must be annotated
 workflows refuse another. Push it on its own, not along with upstream's tags:
 GitHub starts no workflow when more than three tags arrive at once.
 
+(unawatch-test-builds)=
+
+### Test builds
+
+A test build is a prerelease, never marked latest, of any commit, on Forgejo
+and on GitHub: to test a change, or a problem a user reports, on a watch
+without a release. Push a branch with the commit to Forgejo, then a
+lightweight `test-` tag on it, on its own:
+
+```shell
+git tag test-bootloop-una.1-1
+git push origin test-bootloop-una.1-1
+```
+
+The tag must be lightweight: the firmware takes its version from annotated
+tags, which `tools/gitinfo.py` accepts only in the `v` form, so an annotated
+`test-` tag fails the build. Lightweight, the firmware's version is the last
+release's with the commits since, e.g. `v4.47.0-una.1-5-g1234abcd`. Delete
+test tags and their prereleases once done with them.
+
+Besides the release's files, a test build carries, from
+`tools/una/test_images.sh`, each `.ota` with its ELF:
+
+| File | What it is |
+| --- | --- |
+| `unapebble_traced_*.ota` | The release build with the boot trace on the boot path ([](#unawatch-boot-trace)) |
+| `unapebble_lab_*.ota` | The Lab ([](#unawatch-lab)), which opens on the last boot's trace; it has no charger driver |
+
+Each installs through the bootloader menu like a release ({doc}`install`),
+one `.ota` on the drive at a time.
+
+**A boot loop.** Install the release build as a user would. If it loops, hold
+power as it restarts to reach the menu, install `traced` and let it loop two
+or three times, then install `lab` and photograph "Last boot" to the end. The
+RAM record does not survive a power loss: keep the battery charged between
+the two. The ELF of each image maps the addresses the Lab shows.
+
 ### Getting a build
 
 - **The latest main:** the `.ota` of the
