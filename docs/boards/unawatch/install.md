@@ -92,8 +92,9 @@ Choose **Continue** in the menu. The watch installs the file, showing its
 progress, deletes it from the drive and starts PebbleOS. Don't press anything
 while it installs.
 
-The first start prepares the watch's storage and can take a minute. Then a
-watchface appears.
+The first start prepares the watch's storage and can take a minute: the
+screen shows **Setting up storage** with a bar that fills up. Leave the watch
+alone meanwhile, and don't press any buttons. Then a watchface appears.
 
 ## 5. First steps
 
@@ -142,6 +143,11 @@ watch's screen. Try the cable that came with the watch, then another USB port.
   files, open Terminal, type `dot_clean -m ` with a space at the end, drag the
   drive into the window and press Return. Then eject the drive.
 - the download is complete: see "Checking the download" below
+
+**The watch shows "Setting up storage".** It is preparing its storage, at
+the first start only: wait until the watchface appears, without pressing
+anything. Stopping it, by holding a button or letting the battery run out,
+starts it again from the beginning at the next start.
 
 **PebbleOS does not start, or keeps restarting.** Hold the power button as the
 watch restarts, until the bootloader menu appears, and put UNA's firmware back

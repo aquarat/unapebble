@@ -192,6 +192,12 @@ the USART3 console to the USB-C connector
 (`CONFIG_BOARD_UNAWATCH_CONSOLE_DAM`); with it, the console is on USB and
 USB_DAM stays low, as the stub has it (decision 261127-134824-03).
 
+The firmware draws the boot splash, the logo and a progress bar, from the start
+of main() until the watchface: UNA's bootloader does not. While the first boot
+formats the file system the splash says so, fills the bar with the format's
+progress and asks not to press any buttons; the format feeds the task
+watchdog at each step (decision 261210-134541-01).
+
 The firmware leaves the rails of the PCA9420 PMIC alone: the ones the display
 and the haptics need are on in its power-on mode, as the bootloader, which
 drives the display too, runs on them ({doc}`hardware`, section 4.2). It only
@@ -735,16 +741,18 @@ the mirror overwrites anything pushed or merged there (decision
 261127-144548-03).
 
 - **Forgejo**: `.forgejo/workflows/unawatch.yml` builds the release firmware
-  and the tether stub on each push to main and `v*` tag, and publishes the
-  `.ota`, ELF, HEX, log dictionary, tether files and `SHA256SUMS` as the
-  rolling prerelease `unawatch-latest` and a release per `v*` tag. Forgejo
+  and the tether stub on each push to main, `v*` tag and `test-*` tag, and
+  publishes the `.ota`, ELF, HEX, log dictionary, tether files and
+  `SHA256SUMS` as the rolling prerelease `unawatch-latest`, a release per `v*`
+  tag and a prerelease with the test images per `test-*` tag (see
+  [](#unawatch-test-builds)). Forgejo
   runs only `.forgejo/workflows` when it exists, never `.github/workflows`.
 - **GitHub**: `.github/workflows/unawatch.yml` builds the same with the same
   `docker/setup.sh`, on pushes to any branch and on pull requests, and
   publishes GitHub Releases on the tags the mirror pushes, never moving one:
   the prerelease `unawatch-latest` when Forgejo moves that tag after its
-  build, so both rolling releases are of the same commit, and a release per
-  `v*` tag (decision 261127-144548-02). Each run keeps the `.ota` with its
+  build, so both rolling releases are of the same commit, a release per
+  `v*` tag (decision 261127-144548-02) and a prerelease per `test-*` tag. Each run keeps the `.ota` with its
   `SHA256SUMS` as the artifact `unapebble_unawatch_<version>`, and the
   release's full set as `..._debug`, for 90 days; its summary links them
   (decision 261130-171725-01). Upstream's builds of its own boards and its
@@ -764,6 +772,51 @@ number that counts up (decision 261208-121700-01). The tag must be annotated
 (`-a`): the firmware takes its version from annotated tags only, and the
 workflows refuse another. Push it on its own, not along with upstream's tags:
 GitHub starts no workflow when more than three tags arrive at once.
+
+(unawatch-test-builds)=
+
+### Test builds
+
+A test build is a prerelease, never marked latest, of any commit, on Forgejo
+and on GitHub: to test a change, or a problem a user reports, on a watch
+without a release. Push a branch with the commit to Forgejo, then a
+lightweight `test-` tag on it, on its own:
+
+```shell
+git tag test-first-boot-1
+git push origin test-first-boot-1
+```
+
+The tag must be lightweight: the firmware takes its version from annotated
+tags, which `tools/gitinfo.py` accepts only in the `v` form, so an annotated
+`test-` tag fails the build. Lightweight, the firmware's version is the last
+release's with the commits since, e.g. `v4.47.0-una.1-5-g1234abcd`. Delete
+test tags and their prereleases once done with them.
+
+Besides the release's files, a test build carries, from
+`tools/una/test_images.sh`, each `.ota` with its ELF:
+
+| File | What it is |
+| --- | --- |
+| `unapebble_traced_*.ota` | The release build with the boot trace on the boot path ([](#unawatch-boot-trace)) |
+| `unapebble_firstboot_*.ota` | The traced build, formatting the file system at every boot (`CONFIG_FS_PFS_FORMAT_AT_BOOT`), as at a watch's first: **every start erases everything** |
+| `unapebble_lab_*.ota` | The Lab ([](#unawatch-lab)), which opens on the last boot's trace; it has no charger driver |
+
+Each installs through the bootloader menu like a release ({doc}`install`),
+one `.ota` on the drive at a time.
+
+**A watch's first start.** A new watch formats its 16 MiB file system on the
+eMMC at the first boot, about 30 s; a factory reset does not recreate that, as
+it formats while the firmware runs. Install `firstboot`: the splash shows
+"Setting up storage", a progress bar filling and "Please don't press
+buttons", then the watchface. Time it. Then install the release build, which
+finds the file system and boots without formatting.
+
+**A boot loop.** Install the release build as a user would. If it loops, hold
+power as it restarts to reach the menu, install `traced` and let it loop two
+or three times, then install `lab` and photograph "Last boot" to the end. The
+RAM record does not survive a power loss: keep the battery charged between
+the two. The ELF of each image maps the addresses the Lab shows.
 
 ### Getting a build
 
