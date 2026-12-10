@@ -18,6 +18,13 @@ config FS_PFS
     help
       PFS, the wear-leveled file system on the external NOR flash.
 
+config FS_PFS_FORMAT_AT_BOOT
+    bool "Format PFS at every boot, for testing"
+    depends on FS_PFS
+    help
+      Formats the file system at every boot, as at a watch's first: to test
+      that boot. Every file is lost at every boot: never in a build for users.
+
 config FS_PFS_SHELL_LITTER
     bool "PFS litter shell command"
     depends on FS_PFS && SHELL
