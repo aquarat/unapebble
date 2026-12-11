@@ -11,14 +11,20 @@
 [[noreturn]] PBL_NAKED void Reset_Handler(void) {
   __asm volatile(
 #ifdef CONFIG_CPU_CORTEX_M_HAS_SPLIM
-#ifdef CONFIG_KERNEL_STACK_GUARD
-      "  ldr r0, =__isr_stack_start__ \n"
-#else
       "  mov r0, #0 \n"
-#endif
       "  msr msplim, r0 \n"
-      "  mov r0, #0 \n"
       "  msr psplim, r0 \n"
+#endif
+      // A bootloader may jump here from one of its threads: run privileged on the main stack,
+      // from its top, as after a reset
+      "  ldr r0, =_estack \n"
+      "  msr msp, r0 \n"
+      "  mov r0, #0 \n"
+      "  msr control, r0 \n"
+      "  isb \n"
+#if defined(CONFIG_CPU_CORTEX_M_HAS_SPLIM) && defined(CONFIG_KERNEL_STACK_GUARD)
+      "  ldr r0, =__isr_stack_start__ \n"
+      "  msr msplim, r0 \n"
 #endif
       "  b kernel_prep_c \n"
       "  .ltorg \n");
