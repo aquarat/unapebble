@@ -27,10 +27,10 @@ UNA Watch Ltd or Core Devices. Please know this first:
 - **Not everything is tested.** Heart rate, GPS and step counting have been
   tried on a desk, not outdoors. The firmware also controls how the battery
   charges. The [status table](https://github.com/aquarat/unapebble/blob/main/docs/boards/unawatch/index.md#status) has the details.
-- **How far this install has been tested.** An early version was installed on
-  a watch this way. The current firmware has run on a watch too, but started
-  with a developer tool; installing it as described here has not been
-  confirmed yet.
+- **How far this install has been tested.** A test build of this firmware
+  was installed on a watch as described here: it starts, and starts again
+  after a restart. `v4.47.0-una.1` kept restarting when installed this way:
+  use `v4.47.0-una.2` or later.
 - **The way back.** The install does not touch the watch's bootloader, the
   small program that starts first and installs firmware. If PebbleOS does not
   start, you can still open the bootloader's menu and put UNA's firmware back.
