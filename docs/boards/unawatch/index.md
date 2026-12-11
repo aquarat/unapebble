@@ -175,8 +175,10 @@ start it again. Copying them from a `.pbpack` on the update drive
 
 ## Boot
 
-The bootloader jumps to the image with interrupts masked and its clocks and
-peripherals as it used them. The SoC masks and clears every interrupt, resets
+The bootloader jumps to the image from one of its threads, on its process
+stack, with interrupts masked and its clocks and peripherals as it used them.
+The reset handler first moves to the image's main stack, privileged (decision
+261211-201149-01). The SoC masks and clears every interrupt, resets
 the bus masters that could still write to RAM, moves the system clock to
 MSIS and turns the instruction cache on. The clock controller then selects
 the SMPS and voltage range 1, and runs the CPU and every bus at 160 MHz from

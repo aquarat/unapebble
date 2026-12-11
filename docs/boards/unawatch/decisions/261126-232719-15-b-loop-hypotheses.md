@@ -1,6 +1,6 @@
 # Why B may loop: hypotheses and the experiment that decides each
 
-- Status: Proposed
+- Status: Superseded by 261211-201149-01-reset-handler-takes-the-main-stack
 - Date: 2026-11-26 23:27 UTC
 - Decided by: agent
 
