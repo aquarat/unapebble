@@ -20,7 +20,8 @@ Android 17; the screenshots are from that test.
 | Gadgetbridge's app manager | Opens, but lists only what Gadgetbridge installed itself |
 | Installing apps and watchfaces | Not tried yet |
 | App messages (PebbleKit) | Not tried yet: no installed watchapp uses them |
-| The Core Devices Pebble app | Not tried yet |
+| The Core Devices Pebble app | [Experimental setup](#trying-the-core-devices-pebble-app); notifications and installs unconfirmed |
+| Weather | [Setup steps](#weather); not yet tested on a UNA Watch |
 | iPhone (ANCS, AMS) | Not tried yet |
 
 The watch has Bluetooth while PebbleOS's Bluetooth is on (*Settings >
@@ -86,6 +87,42 @@ none while the phone's screen is on: turn on *Settings > Notifications >
 ```{thumbnail} images/watch-face-via-gadgetbridge.webp
 :title: The watchface, taken with Gadgetbridge's Take Screenshot.
 ```
+
+## Trying the Core Devices Pebble app
+
+The phone can find the watch but still choose apps for the wrong screen.
+The UNA Watch runs apps for the Pebble Round 2 (*GABBRO*). The Pebble app
+defaults to *EMERY* for watches it doesn't recognise.
+
+1. In the Pebble app, open **Settings > Phone > Debug** and turn on
+   **Show debug options**.
+2. Set **Watch type for unknown devices** to **GABBRO**. This setting
+   applies to all unrecognised watches. Note the old value to undo the test.
+3. Close and reopen the app. Once connected, try a Round 2 watchface.
+4. Separately, allow Pebble **Notification access** in Android settings.
+   Lock the phone and have someone send a text.
+
+This is a test for [the connection report](https://github.com/aquarat/unapebble/issues/3).
+Please say which of the two tests worked, and include the phone and Pebble
+app versions. Keep using the [UNA installation steps](install.md) for firmware.
+
+## Weather
+
+The clock and the forecast come from the phone separately. Check the date
+and time on the watch first. If they're wrong, reconnect the phone. If
+they're right, follow the steps for the app you use:
+
+- **Gadgetbridge:** in the watch's **App Manager > Apps**, select
+  **Weather (System)** and **Activate System Weather app**. This enables
+  Weather but doesn't supply a forecast. Set up a
+  [weather provider](https://gadgetbridge.org/basics/integrations/weather/).
+  For example, add a city in Breezy Weather, then open **Settings >
+  External modules > Send Gadgetbridge data** and enable Gadgetbridge.
+- **Pebble app:** add a city in the phone app's Weather settings.
+
+Refresh the forecast on the phone while connected, then reopen Weather
+on the watch. If it still doesn't work, please include the exact message
+or a photo in [the Weather report](https://github.com/aquarat/unapebble/issues/4).
 
 ## Troubleshooting
 
