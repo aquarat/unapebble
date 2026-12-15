@@ -394,7 +394,7 @@ static void prv_warning_dialog_dismiss_cb(void) {
   }
 }
 
-// No synced locations: warn and leave the dialog as the ONLY window, exactly like
+// No usable forecasts: warn and leave the dialog as the ONLY window, exactly like
 // the original app — dismissing it empties the stack and app_event_loop returns,
 // so the app closes. Covers launch (nothing pushed yet, the pop is a no-op) and a
 // mid-run flush alike.
@@ -403,11 +403,15 @@ static void prv_show_no_data_warning(WeatherAppData *data) {
     return; // only show one dialog at a time
   }
   app_window_stack_pop_all(false /* animated */);
-  /// Shown when there are no forecasts available to show the user
-  const char *warning_text = pbl_i18n_get(
-      "No location information available. To see weather, add "
-      "locations in your Pebble mobile app.",
-      data);
+  const char *warning_text;
+  if (!weather_ds_supported()) {
+    warning_text = pbl_i18n_get("Connect to a phone app that supports Weather.", data);
+  } else if (!weather_ds_has_location_keys()) {
+    warning_text = pbl_i18n_get("Enable Weather and add a location on your phone.", data);
+  } else {
+    warning_text = pbl_i18n_get(
+        "No recent forecast. Check the watch date and refresh weather on your phone.", data);
+  }
   data->warning_dialog =
       weather_app_warning_dialog_push(warning_text, prv_warning_dialog_dismiss_cb);
 }

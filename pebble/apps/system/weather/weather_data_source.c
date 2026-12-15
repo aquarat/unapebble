@@ -233,6 +233,16 @@ bool weather_ds_supported(void) {
   return weather_service_supported_by_phone();
 }
 
+bool weather_ds_has_location_keys(void) {
+  SerializedWeatherAppPrefs *prefs = watch_app_prefs_get_weather();
+  if (!prefs) {
+    return false;
+  }
+  const bool has_keys = prefs->num_locations > 0;
+  watch_app_prefs_destroy_weather(prefs);
+  return has_keys;
+}
+
 int weather_ds_location_count(void) {
   if (!weather_service_supported_by_phone()) {
     return 0;

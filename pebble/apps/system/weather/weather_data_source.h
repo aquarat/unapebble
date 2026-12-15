@@ -76,7 +76,10 @@ typedef struct {
 //! @return true if the phone supports/provides weather (gates app visibility).
 bool weather_ds_supported(void);
 
-//! Number of configured weather locations (current + saved), 0 if none.
+//! Whether the phone has sent location keys, even if no forecast is usable.
+bool weather_ds_has_location_keys(void);
+
+//! Number of configured locations with usable forecasts.
 int weather_ds_location_count(void);
 
 //! Fill *out with the forecast for the location at `index` (0-based, ordered as
